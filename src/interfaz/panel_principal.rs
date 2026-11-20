@@ -692,10 +692,10 @@ fn tarjeta_grafico(
         ui.add_space(7.0);
         Plot::new(id)
             .height(214.0)
-            .include_y(0.0)
-            .include_y(100.0)
-            .include_x(0.0)
-            .include_x(ultimo_x.max(1.0))
+            // El eje vertical siempre representa el rango real de 0 a 100 %.
+            .default_y_bounds(0.0, 100.0)
+            // El eje temporal crece con cada muestra hasta completar el minuto.
+            .default_x_bounds(0.0, ultimo_x.max(1.0))
             .show_axes([false, true])
             .show_grid([true, true])
             .y_grid_spacer(|_| {
@@ -707,8 +707,14 @@ fn tarjeta_grafico(
                     .collect()
             })
             .y_axis_formatter(|marca, _| format!("{:.0}%", marca.value))
+            // La rueda desplaza el panel; no altera el zoom ni los valores del gráfico.
+            .allow_scroll(false)
             .allow_zoom(false)
             .allow_drag(false)
+            .allow_double_click_reset(false)
+            // No mostramos la lectura flotante x/y que tapaba el título y la curva.
+            .show_x(false)
+            .show_y(false)
             .cursor_color(egui::Color32::TRANSPARENT)
             .show(ui, |plot| {
                 plot.line(

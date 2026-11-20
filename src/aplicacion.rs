@@ -32,9 +32,10 @@ pub struct AplicacionPulzeh {
 impl AplicacionPulzeh {
     pub fn nueva(contexto: &egui::Context) -> Self {
         // Decodificamos el logo PNG una vez y reutilizamos su textura en la barra lateral.
-        let imagen_logo =
-            eframe::icon_data::from_png_bytes(include_bytes!("../assets/logos/pulzeh_logo.png"))
-                .expect("El logo de PULZEH debe ser un PNG válido.");
+        let imagen_logo = eframe::icon_data::from_png_bytes(include_bytes!(
+            "../assets/logos/pulzeh_logo_interfaz.png"
+        ))
+        .expect("El logo de PULZEH debe ser un PNG válido.");
         let color_logo = egui::ColorImage::from_rgba_unmultiplied(
             [imagen_logo.width as usize, imagen_logo.height as usize],
             &imagen_logo.rgba,

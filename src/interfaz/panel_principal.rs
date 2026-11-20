@@ -43,6 +43,9 @@ pub fn mostrar(
     filtro_procesos: &mut String,
 ) -> Option<Vista> {
     let mut nueva_vista = None;
+    let ancho_logo = 184.0;
+    let tamano_original_logo = logo_pulzeh.size_vec2();
+    let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
 
     egui::SidePanel::left("navegacion_pulzeh")
         .resizable(false)
@@ -59,12 +62,8 @@ pub fn mostrar(
                 ui.vertical_centered(|ui| {
                     ui.add(
                         egui::Image::new(logo_pulzeh)
-                            // Recorta el margen transparente del PNG sin modificar el archivo original.
-                            .uv(egui::Rect::from_min_max(
-                                egui::pos2(214.0 / 669.0, 99.0 / 373.0),
-                                egui::pos2(444.0 / 669.0, 267.0 / 373.0),
-                            ))
-                            .fit_to_exact_size(egui::vec2(184.0, 134.0)),
+                            // Conservamos la proporción del PNG para evitar deformar el logotipo.
+                            .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
                     );
                     ui.label(
                         egui::RichText::new("MONITOR DE RENDIMIENTO")

@@ -1,9 +1,24 @@
 use crate::modelos::Vista;
 use crate::sistema::red::EstadisticasRed;
 use eframe::egui;
-use egui_plot::{Line, Plot, PlotPoints};
+use egui_plot::{Line, Plot, PlotPoints, Points};
 
 const ESPACIADO_SECCION: f32 = 15.0;
+
+#[derive(Clone, Copy)]
+enum Icono {
+    Marca,
+    Resumen,
+    Hardware,
+    Procesos,
+    Cpu,
+    Memoria,
+    Red,
+    Descarga,
+    Subida,
+    Recibidos,
+    Enviados,
+}
 
 /// Dibuja la estructura de navegación y la pantalla activa de PULZEH.
 #[allow(clippy::too_many_arguments)]
@@ -35,73 +50,86 @@ pub fn mostrar(
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_barra_lateral())
-                .inner_margin(egui::Margin::same(18))
+                .inner_margin(egui::Margin::same(16))
                 .stroke(egui::Stroke::new(1.0_f32, super::estilos::color_borde())),
         )
         .show(contexto, |ui| {
             ui.vertical(|ui| {
-                ui.add_space(5.0);
-                ui.horizontal(|ui| {
-                    egui::Frame::new()
-                        .fill(super::estilos::color_acento())
-                        .corner_radius(egui::CornerRadius::same(9))
-                        .inner_margin(egui::Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.label(
-                                egui::RichText::new("P")
-                                    .size(20.0)
-                                    .strong()
-                                    .color(super::estilos::color_fondo()),
-                            );
-                        });
+                ui.add_space(8.0);
+                ui.vertical_centered(|ui| {
+                    mostrar_icono(ui, Icono::Marca, 72.0, super::estilos::color_acento());
+                    ui.add_space(1.0);
                     ui.label(
                         egui::RichText::new("PULZEH")
-                            .size(19.0)
+                            .size(25.0)
                             .strong()
                             .color(super::estilos::color_texto()),
                     );
+                    ui.label(
+                        egui::RichText::new("MONITOR DE RENDIMIENTO")
+                            .size(10.0)
+                            .strong()
+                            .color(super::estilos::color_secundario()),
+                    );
                 });
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new("MONITOR DEL SISTEMA")
-                        .small()
-                        .color(super::estilos::color_secundario()),
-                );
 
                 ui.add_space(34.0);
                 ui.label(
-                    egui::RichText::new("ESPACIO DE TRABAJO")
+                    egui::RichText::new("MENÚ PRINCIPAL")
                         .small()
                         .strong()
                         .color(super::estilos::color_secundario()),
                 );
-                ui.add_space(10.0);
+                ui.add_space(12.0);
 
-                if boton_navegacion(ui, "◫", "Resumen", vista_actual == Vista::Dashboard) {
+                if boton_navegacion(
+                    ui,
+                    Icono::Resumen,
+                    "Resumen",
+                    vista_actual == Vista::Dashboard,
+                ) {
                     nueva_vista = Some(Vista::Dashboard);
                 }
-                ui.add_space(5.0);
-                if boton_navegacion(ui, "▦", "Hardware", vista_actual == Vista::Hardware) {
+                ui.add_space(7.0);
+                if boton_navegacion(
+                    ui,
+                    Icono::Hardware,
+                    "Hardware",
+                    vista_actual == Vista::Hardware,
+                ) {
                     nueva_vista = Some(Vista::Hardware);
                 }
-                ui.add_space(5.0);
-                if boton_navegacion(ui, "≋", "Procesos", vista_actual == Vista::Procesos) {
+                ui.add_space(7.0);
+                if boton_navegacion(
+                    ui,
+                    Icono::Procesos,
+                    "Procesos",
+                    vista_actual == Vista::Procesos,
+                ) {
                     nueva_vista = Some(Vista::Procesos);
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.separator();
+                    ui.add_space(9.0);
                     ui.label(
                         egui::RichText::new("Versión 0.2.0")
                             .small()
                             .color(super::estilos::color_secundario()),
                     );
-                    ui.label(
-                        egui::RichText::new("MEDICIÓN LOCAL · WINDOWS")
-                            .small()
-                            .color(super::estilos::color_secundario()),
-                    );
-                    ui.add_space(8.0);
-                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.painter().circle_filled(
+                            ui.cursor().min + egui::vec2(4.0, 9.0),
+                            3.0,
+                            super::componentes::color_nombre_estado("Normal"),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new("MEDICIÓN LOCAL")
+                                .small()
+                                .color(super::estilos::color_secundario()),
+                        );
+                    });
                 });
             });
         });
@@ -110,7 +138,7 @@ pub fn mostrar(
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_fondo())
-                .inner_margin(egui::Margin::same(24)),
+                .inner_margin(egui::Margin::same(28)),
         )
         .show(contexto, |ui| {
             egui::ScrollArea::vertical()
@@ -151,35 +179,276 @@ pub fn mostrar(
     nueva_vista
 }
 
-fn boton_navegacion(ui: &mut egui::Ui, icono: &str, titulo: &str, seleccionado: bool) -> bool {
-    let relleno = if seleccionado {
+fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado: bool) -> bool {
+    let (rectangulo, respuesta) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), egui::Sense::click());
+    respuesta.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, seleccionado, titulo)
+    });
+
+    let pintor = ui.painter();
+    let fondo = if seleccionado {
         super::estilos::color_seleccion()
+    } else if respuesta.hovered() {
+        super::estilos::color_superficie_suave()
     } else {
         egui::Color32::TRANSPARENT
     };
-    let texto = if seleccionado {
+    if fondo != egui::Color32::TRANSPARENT {
+        pintor.rect_filled(rectangulo, egui::CornerRadius::same(11), fondo);
+    }
+    if seleccionado {
+        pintor.rect_filled(
+            egui::Rect::from_min_max(
+                rectangulo.left_top() + egui::vec2(1.0, 9.0),
+                rectangulo.left_bottom() + egui::vec2(4.0, -9.0),
+            ),
+            egui::CornerRadius::same(2),
+            super::estilos::color_acento(),
+        );
+    }
+
+    let color_icono = if seleccionado {
         super::estilos::color_acento()
     } else {
-        super::estilos::color_texto()
+        super::estilos::color_secundario()
     };
+    let rectangulo_icono = egui::Rect::from_center_size(
+        egui::pos2(rectangulo.left() + 30.0, rectangulo.center().y),
+        egui::vec2(23.0, 23.0),
+    );
+    pintar_icono(pintor, rectangulo_icono, icono, color_icono);
+    pintor.text(
+        egui::pos2(rectangulo.left() + 54.0, rectangulo.center().y),
+        egui::Align2::LEFT_CENTER,
+        titulo,
+        egui::FontId::proportional(15.0),
+        super::estilos::color_texto(),
+    );
+    respuesta.clicked()
+}
 
-    egui::Frame::new()
-        .fill(relleno)
-        .corner_radius(egui::CornerRadius::same(9))
-        .inner_margin(egui::Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.add_sized(
-                [ui.available_width(), 24.0],
-                egui::Button::new(
-                    egui::RichText::new(format!("{icono}    {titulo}"))
-                        .color(texto)
-                        .size(14.0),
-                )
-                .frame(false),
-            )
-            .clicked()
-        })
-        .inner
+fn mostrar_icono(ui: &mut egui::Ui, icono: Icono, tamano: f32, color: egui::Color32) {
+    let (rectangulo, _) = ui.allocate_exact_size(egui::vec2(tamano, tamano), egui::Sense::hover());
+    pintar_icono(ui.painter(), rectangulo, icono, color);
+}
+
+fn pintar_icono(pintor: &egui::Painter, rect: egui::Rect, icono: Icono, color: egui::Color32) {
+    let ancho = rect.width().min(rect.height());
+    let centro = rect.center();
+    let trazo = egui::Stroke::new((ancho * 0.065).max(1.5), color);
+
+    match icono {
+        Icono::Marca => {
+            let x = rect.left() + ancho * 0.19;
+            let y = rect.top() + ancho * 0.10;
+            let radio = egui::CornerRadius::same((ancho * 0.08) as u8);
+            pintor.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(x, y),
+                    egui::pos2(x + ancho * 0.16, y + ancho * 0.80),
+                ),
+                radio,
+                color,
+            );
+            pintor.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(x + ancho * 0.08, y),
+                    egui::pos2(x + ancho * 0.67, y + ancho * 0.16),
+                ),
+                radio,
+                color,
+            );
+            pintor.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(x + ancho * 0.08, y + ancho * 0.35),
+                    egui::pos2(x + ancho * 0.59, y + ancho * 0.51),
+                ),
+                radio,
+                color,
+            );
+            pintor.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(x + ancho * 0.59, y + ancho * 0.10),
+                    egui::pos2(x + ancho * 0.75, y + ancho * 0.43),
+                ),
+                radio,
+                color,
+            );
+        }
+        Icono::Resumen => {
+            let techo = egui::pos2(centro.x, rect.top() + ancho * 0.12);
+            let izquierda = egui::pos2(rect.left() + ancho * 0.12, centro.y - ancho * 0.05);
+            let derecha = egui::pos2(rect.right() - ancho * 0.12, centro.y - ancho * 0.05);
+            pintor.add(egui::Shape::convex_polygon(
+                vec![techo, izquierda, derecha],
+                color,
+                egui::Stroke::NONE,
+            ));
+            let casa = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + ancho * 0.22, centro.y - ancho * 0.08),
+                egui::pos2(rect.right() - ancho * 0.22, rect.bottom() - ancho * 0.12),
+            );
+            pintor.rect_filled(casa, egui::CornerRadius::same(3), color);
+            let puerta = egui::Rect::from_min_max(
+                egui::pos2(centro.x - ancho * 0.07, casa.bottom() - ancho * 0.22),
+                egui::pos2(centro.x + ancho * 0.07, casa.bottom()),
+            );
+            pintor.rect_filled(
+                puerta,
+                egui::CornerRadius::same(2),
+                super::estilos::color_seleccion(),
+            );
+        }
+        Icono::Hardware | Icono::Cpu => {
+            let chip = egui::Rect::from_center_size(centro, egui::vec2(ancho * 0.48, ancho * 0.48));
+            pintor.rect_stroke(
+                chip,
+                egui::CornerRadius::same(4),
+                trazo,
+                egui::StrokeKind::Inside,
+            );
+            let n = 4;
+            for indice in 0..n {
+                let paso = (indice as f32 + 0.5) / n as f32;
+                let px = egui::lerp(chip.left()..=chip.right(), paso);
+                let py = egui::lerp(chip.top()..=chip.bottom(), paso);
+                pintor.line_segment(
+                    [
+                        egui::pos2(px, chip.top() - ancho * 0.13),
+                        egui::pos2(px, chip.top()),
+                    ],
+                    trazo,
+                );
+                pintor.line_segment(
+                    [
+                        egui::pos2(px, chip.bottom()),
+                        egui::pos2(px, chip.bottom() + ancho * 0.13),
+                    ],
+                    trazo,
+                );
+                pintor.line_segment(
+                    [
+                        egui::pos2(chip.left() - ancho * 0.13, py),
+                        egui::pos2(chip.left(), py),
+                    ],
+                    trazo,
+                );
+                pintor.line_segment(
+                    [
+                        egui::pos2(chip.right(), py),
+                        egui::pos2(chip.right() + ancho * 0.13, py),
+                    ],
+                    trazo,
+                );
+            }
+            let nucleo = chip.shrink(ancho * 0.14);
+            pintor.rect_stroke(
+                nucleo,
+                egui::CornerRadius::same(2),
+                egui::Stroke::new((ancho * 0.045).max(1.0), color.gamma_multiply(0.75)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        Icono::Memoria => {
+            let modulo =
+                egui::Rect::from_center_size(centro, egui::vec2(ancho * 0.78, ancho * 0.48));
+            pintor.rect_stroke(
+                modulo,
+                egui::CornerRadius::same(3),
+                trazo,
+                egui::StrokeKind::Inside,
+            );
+            for indice in 0..3 {
+                let x = modulo.left() + ancho * (0.16 + indice as f32 * 0.23);
+                let chip = egui::Rect::from_min_max(
+                    egui::pos2(x, modulo.top() + ancho * 0.11),
+                    egui::pos2(x + ancho * 0.15, modulo.bottom() - ancho * 0.12),
+                );
+                pintor.rect_filled(
+                    chip,
+                    egui::CornerRadius::same(2),
+                    color.gamma_multiply(0.82),
+                );
+            }
+            for indice in 0..5 {
+                let x = modulo.left() + ancho * (0.12 + indice as f32 * 0.17);
+                pintor.line_segment(
+                    [
+                        egui::pos2(x, modulo.bottom()),
+                        egui::pos2(x, modulo.bottom() + ancho * 0.12),
+                    ],
+                    trazo,
+                );
+            }
+        }
+        Icono::Procesos => {
+            let puntos = vec![
+                egui::pos2(rect.left() + ancho * 0.06, centro.y),
+                egui::pos2(rect.left() + ancho * 0.27, centro.y),
+                egui::pos2(rect.left() + ancho * 0.40, rect.top() + ancho * 0.15),
+                egui::pos2(rect.left() + ancho * 0.58, rect.bottom() - ancho * 0.12),
+                egui::pos2(rect.left() + ancho * 0.73, rect.top() + ancho * 0.30),
+                egui::pos2(rect.right() - ancho * 0.06, rect.top() + ancho * 0.30),
+            ];
+            pintor.add(egui::Shape::line(puntos, trazo));
+        }
+        Icono::Red => {
+            let base = egui::pos2(centro.x, rect.bottom() - ancho * 0.20);
+            for factor in [0.42_f32, 0.29, 0.16] {
+                let radio = ancho * factor;
+                let puntos: Vec<_> = (0..=16)
+                    .map(|paso| {
+                        let angulo = std::f32::consts::PI * (1.18 + paso as f32 * 0.64 / 16.0);
+                        egui::pos2(base.x + radio * angulo.cos(), base.y + radio * angulo.sin())
+                    })
+                    .collect();
+                pintor.add(egui::Shape::line(puntos, trazo));
+            }
+            pintor.circle_filled(base, (ancho * 0.055).max(1.5), color);
+        }
+        Icono::Descarga | Icono::Recibidos => pintar_flecha(pintor, rect, color, true),
+        Icono::Subida | Icono::Enviados => pintar_flecha(pintor, rect, color, false),
+    }
+}
+
+fn pintar_flecha(pintor: &egui::Painter, rect: egui::Rect, color: egui::Color32, abajo: bool) {
+    let centro = rect.center();
+    let trazo = egui::Stroke::new((rect.width() * 0.075).max(1.6), color);
+    let (inicio_y, punta_y) = if abajo {
+        (
+            rect.top() + rect.height() * 0.18,
+            rect.bottom() - rect.height() * 0.20,
+        )
+    } else {
+        (
+            rect.bottom() - rect.height() * 0.18,
+            rect.top() + rect.height() * 0.20,
+        )
+    };
+    pintor.line_segment(
+        [
+            egui::pos2(centro.x, inicio_y),
+            egui::pos2(centro.x, punta_y),
+        ],
+        trazo,
+    );
+    let delta = rect.width() * 0.22;
+    let direccion = if abajo { -1.0 } else { 1.0 };
+    pintor.line_segment(
+        [
+            egui::pos2(centro.x - delta, punta_y + delta * direccion),
+            egui::pos2(centro.x, punta_y),
+        ],
+        trazo,
+    );
+    pintor.line_segment(
+        [
+            egui::pos2(centro.x + delta, punta_y + delta * direccion),
+            egui::pos2(centro.x, punta_y),
+        ],
+        trazo,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -200,18 +469,17 @@ fn mostrar_dashboard(
     version_sistema: &str,
     estadisticas_red: &EstadisticasRed,
 ) {
-    mostrar_cabecera(
+    mostrar_cabecera_dashboard(
         ui,
-        "Resumen del sistema",
         &format!("{nombre_sistema} {version_sistema}"),
-        Some(estado_general),
-        true,
+        estado_general,
     );
     ui.add_space(ESPACIADO_SECCION);
 
     ui.columns(2, |columnas| {
         tarjeta_recurso(
             &mut columnas[0],
+            Icono::Cpu,
             "CPU",
             uso_cpu_actual,
             &format!("Promedio (1 min): {promedio_cpu:.1}%"),
@@ -221,6 +489,7 @@ fn mostrar_dashboard(
         );
         tarjeta_recurso(
             &mut columnas[1],
+            Icono::Memoria,
             "Memoria RAM",
             porcentaje_memoria,
             &format!("Usada: {memoria_usada_gb:.2} GB / {memoria_total_gb:.2} GB"),
@@ -234,8 +503,6 @@ fn mostrar_dashboard(
     mostrar_tarjeta_red(ui, estadisticas_red);
 
     ui.add_space(ESPACIADO_SECCION);
-    ui.heading(egui::RichText::new("Tendencias").size(19.0).strong());
-    ui.add_space(10.0);
 
     let puntos_cpu: PlotPoints = historial_cpu
         .iter()
@@ -256,6 +523,7 @@ fn mostrar_dashboard(
             puntos_cpu,
             super::estilos::color_acento(),
             historial_cpu.last().copied().unwrap_or(uso_cpu_actual),
+            historial_cpu.len().saturating_sub(1) as f64,
         );
         tarjeta_grafico(
             &mut columnas[1],
@@ -267,33 +535,47 @@ fn mostrar_dashboard(
                 .last()
                 .copied()
                 .unwrap_or(porcentaje_memoria),
+            historial_memoria.len().saturating_sub(1) as f64,
         );
     });
 }
 
-fn mostrar_cabecera(
-    ui: &mut egui::Ui,
-    titulo: &str,
-    subtitulo: &str,
-    estado: Option<&str>,
-    mostrar_actualizacion: bool,
-) {
+fn mostrar_cabecera_dashboard(ui: &mut egui::Ui, sistema: &str, estado: &str) {
+    ui.horizontal(|ui| {
+        ui.heading(
+            egui::RichText::new("Resumen del sistema")
+                .size(31.0)
+                .strong()
+                .color(super::estilos::color_texto()),
+        );
+        ui.add_space(10.0);
+        insignia_estado(ui, estado);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new("↻  Actualización cada segundo")
+                    .color(super::estilos::color_secundario()),
+            );
+        });
+    });
+    ui.add_space(2.0);
+    ui.label(egui::RichText::new(sistema).color(super::estilos::color_secundario()));
+}
+
+fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.heading(egui::RichText::new(titulo).size(26.0).strong());
+            ui.heading(
+                egui::RichText::new(titulo)
+                    .size(29.0)
+                    .strong()
+                    .color(super::estilos::color_texto()),
+            );
             ui.label(egui::RichText::new(subtitulo).color(super::estilos::color_secundario()));
         });
 
         if let Some(estado) = estado {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 insignia_estado(ui, estado);
-                if mostrar_actualizacion {
-                    ui.add_space(12.0);
-                    ui.label(
-                        egui::RichText::new("↻  Actualiza cada 1 s")
-                            .color(super::estilos::color_secundario()),
-                    );
-                }
             });
         }
     });
@@ -302,6 +584,7 @@ fn mostrar_cabecera(
 #[allow(clippy::too_many_arguments)]
 fn tarjeta_recurso(
     ui: &mut egui::Ui,
+    icono: Icono,
     nombre: &str,
     porcentaje: f32,
     detalle: &str,
@@ -311,43 +594,48 @@ fn tarjeta_recurso(
 ) {
     tarjeta(ui, |ui| {
         ui.horizontal(|ui| {
-            let icono = if nombre == "CPU" { "▦" } else { "▤" };
             egui::Frame::new()
-                .fill(color.gamma_multiply(0.16))
-                .corner_radius(egui::CornerRadius::same(8))
-                .inner_margin(egui::Margin::same(6))
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new(icono).size(18.0).strong().color(color));
+                .fill(color.gamma_multiply(0.13))
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| mostrar_icono(ui, icono, 42.0, color));
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(nombre)
+                            .size(19.0)
+                            .strong()
+                            .color(super::estilos::color_texto()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let color_estado = if estado == "Normal" {
+                            color
+                        } else {
+                            super::componentes::color_nombre_estado(estado)
+                        };
+                        insignia_estado_con_color(ui, estado, color_estado);
+                    });
                 });
-            ui.label(egui::RichText::new(nombre).size(17.0).strong());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let color_estado = if estado == "Normal" {
-                    color
+                ui.add_space(2.0);
+                if sin_datos {
+                    ui.label(
+                        egui::RichText::new("Midiendo…")
+                            .size(46.0)
+                            .strong()
+                            .color(super::estilos::color_secundario()),
+                    );
                 } else {
-                    super::componentes::color_nombre_estado(estado)
-                };
-                insignia_estado_con_color(ui, estado, color_estado);
+                    ui.label(
+                        egui::RichText::new(format!("{porcentaje:.1}%"))
+                            .size(47.0)
+                            .strong()
+                            .color(super::estilos::color_texto()),
+                    );
+                }
             });
         });
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if sin_datos {
-                ui.label(
-                    egui::RichText::new("Midiendo…")
-                        .size(34.0)
-                        .strong()
-                        .color(super::estilos::color_secundario()),
-                );
-            } else {
-                ui.label(
-                    egui::RichText::new(format!("{porcentaje:.1}%"))
-                        .size(42.0)
-                        .strong()
-                        .color(color),
-                );
-            }
-        });
-        ui.add_space(4.0);
+        ui.add_space(9.0);
         super::componentes::barra_progreso(ui, porcentaje / 100.0, color);
         ui.add_space(7.0);
         ui.label(
@@ -365,11 +653,21 @@ fn tarjeta_grafico(
     puntos: PlotPoints,
     color: egui::Color32,
     valor_actual: f32,
+    ultimo_x: f64,
 ) {
     tarjeta(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("▦").strong().color(color));
-            ui.label(egui::RichText::new(titulo).strong());
+            let icono = if titulo == "CPU" {
+                Icono::Cpu
+            } else {
+                Icono::Memoria
+            };
+            mostrar_icono(ui, icono, 25.0, color);
+            ui.label(
+                egui::RichText::new(titulo)
+                    .strong()
+                    .color(super::estilos::color_texto()),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::Frame::new()
                     .fill(color.gamma_multiply(0.13))
@@ -393,15 +691,38 @@ fn tarjeta_grafico(
         });
         ui.add_space(7.0);
         Plot::new(id)
-            .height(205.0)
+            .height(214.0)
             .include_y(0.0)
             .include_y(100.0)
+            .include_x(0.0)
+            .include_x(ultimo_x.max(1.0))
             .show_axes([false, true])
             .show_grid([true, true])
+            .y_grid_spacer(|_| {
+                (0..=4)
+                    .map(|indice| egui_plot::GridMark {
+                        value: indice as f64 * 25.0,
+                        step_size: 25.0,
+                    })
+                    .collect()
+            })
+            .y_axis_formatter(|marca, _| format!("{:.0}%", marca.value))
             .allow_zoom(false)
             .allow_drag(false)
+            .cursor_color(egui::Color32::TRANSPARENT)
             .show(ui, |plot| {
-                plot.line(Line::new(titulo, puntos).color(color).width(2.2_f32));
+                plot.line(
+                    Line::new(titulo, puntos)
+                        .color(color)
+                        .width(2.3_f32)
+                        .fill(0.0_f32)
+                        .fill_alpha(0.18_f32),
+                );
+                plot.points(
+                    Points::new("Medición actual", vec![[ultimo_x, valor_actual as f64]])
+                        .color(color)
+                        .radius(4.2_f32),
+                );
             });
     });
 }
@@ -414,13 +735,7 @@ fn mostrar_hardware(
     memoria_usada_gb: f32,
     memoria_total_gb: f32,
 ) {
-    mostrar_cabecera(
-        ui,
-        "Hardware",
-        "Información detectada del equipo",
-        None,
-        false,
-    );
+    mostrar_cabecera(ui, "Hardware", "Información detectada del equipo", None);
     ui.add_space(ESPACIADO_SECCION);
 
     let modelo_cpu = sistema
@@ -529,7 +844,6 @@ fn mostrar_pantalla_procesos(ui: &mut egui::Ui, sistema: &sysinfo::System, filtr
         "Procesos activos",
         "Consumo medido por el sistema · actualización cada segundo",
         None,
-        false,
     );
     ui.add_space(ESPACIADO_SECCION);
 
@@ -603,13 +917,13 @@ fn mostrar_pantalla_procesos(ui: &mut egui::Ui, sistema: &sysinfo::System, filtr
 fn mostrar_tarjeta_red(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
     tarjeta(ui, |ui| {
         ui.horizontal(|ui| {
+            mostrar_icono(ui, Icono::Red, 27.0, super::estilos::color_acento());
             ui.label(
-                egui::RichText::new("⌁")
-                    .size(24.0)
+                egui::RichText::new("Conectividad")
+                    .size(19.0)
                     .strong()
-                    .color(super::estilos::color_acento()),
+                    .color(super::estilos::color_texto()),
             );
-            ui.label(egui::RichText::new("Conectividad").size(19.0).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(format!(
@@ -625,75 +939,114 @@ fn mostrar_tarjeta_red(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             let ancho_total = ui.available_width();
-            let ancho_detalles = (ancho_total * 0.27).clamp(194.0, 254.0);
-            let ancho_metricas = (ancho_total - ancho_detalles - 14.0).max(420.0);
+            let ancho_detalles = (ancho_total * 0.25).clamp(204.0, 274.0);
+            let ancho_metricas = (ancho_total - ancho_detalles - 14.0).max(430.0);
 
             ui.allocate_ui_with_layout(
-                egui::vec2(ancho_metricas, 76.0),
+                egui::vec2(ancho_metricas, 82.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
+                    let area_metricas = ui.available_rect_before_wrap();
                     ui.columns(4, |columnas| {
                         metrica_red(
                             &mut columnas[0],
-                            "↓",
+                            Icono::Descarga,
                             "Descarga",
                             &formatear_velocidad_red(estadisticas.descarga_bytes_segundo),
                             super::estilos::color_acento(),
                         );
                         metrica_red(
                             &mut columnas[1],
-                            "↑",
+                            Icono::Subida,
                             "Subida",
                             &formatear_velocidad_red(estadisticas.subida_bytes_segundo),
                             super::estilos::color_memoria(),
                         );
                         metrica_red(
                             &mut columnas[2],
-                            "↓",
+                            Icono::Recibidos,
                             "Datos recibidos",
                             &formatear_bytes(estadisticas.recibidos),
                             super::estilos::color_acento(),
                         );
                         metrica_red(
                             &mut columnas[3],
-                            "↑",
+                            Icono::Enviados,
                             "Datos enviados",
                             &formatear_bytes(estadisticas.enviados),
                             super::estilos::color_memoria(),
                         );
                     });
+                    let paso = area_metricas.width() / 4.0;
+                    for indice in 1..4 {
+                        let x = area_metricas.left() + paso * indice as f32;
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(x, area_metricas.top() + 11.0),
+                                egui::pos2(x, area_metricas.bottom() - 11.0),
+                            ],
+                            egui::Stroke::new(1.0_f32, super::estilos::color_borde()),
+                        );
+                    }
                 },
             );
             ui.separator();
             ui.allocate_ui_with_layout(
-                egui::vec2(ancho_detalles, 76.0),
+                egui::vec2(ancho_detalles, 82.0),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
-                    ui.collapsing("Adaptadores de red", |ui| {
+                    detalle_plegable(ui, "Adaptadores de red", "adaptadores_red", |ui| {
                         mostrar_detalle_adaptadores(ui, estadisticas);
                     });
-                    ui.collapsing("Conexiones TCP por aplicación", |ui| {
-                        mostrar_detalle_conexiones(ui, estadisticas);
-                    });
+                    ui.add_space(5.0);
+                    detalle_plegable(
+                        ui,
+                        "Conexiones TCP por aplicación",
+                        "conexiones_tcp",
+                        |ui| mostrar_detalle_conexiones(ui, estadisticas),
+                    );
                 },
             );
         });
     });
 }
 
-fn metrica_red(ui: &mut egui::Ui, flecha: &str, titulo: &str, valor: &str, color: egui::Color32) {
-    ui.vertical(|ui| {
+fn metrica_red(ui: &mut egui::Ui, icono: Icono, titulo: &str, valor: &str, color: egui::Color32) {
+    ui.vertical_centered(|ui| {
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(flecha).size(17.0).strong().color(color));
+            mostrar_icono(ui, icono, 18.0, color);
             ui.label(
                 egui::RichText::new(titulo)
-                    .small()
+                    .size(13.0)
                     .color(super::estilos::color_secundario()),
             );
         });
-        ui.add_space(3.0);
-        ui.label(egui::RichText::new(valor).size(18.0).strong());
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(valor)
+                .size(20.0)
+                .strong()
+                .color(super::estilos::color_texto()),
+        );
     });
+}
+
+fn detalle_plegable(
+    ui: &mut egui::Ui,
+    titulo: &str,
+    id: &'static str,
+    contenido: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Frame::new()
+        .fill(super::estilos::color_superficie_suave())
+        .stroke(egui::Stroke::new(1.0_f32, super::estilos::color_borde()))
+        .corner_radius(egui::CornerRadius::same(9))
+        .inner_margin(egui::Margin::symmetric(9, 3))
+        .show(ui, |ui| {
+            egui::CollapsingHeader::new(titulo)
+                .id_salt(id)
+                .show(ui, contenido);
+        });
 }
 
 fn mostrar_detalle_adaptadores(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
@@ -799,7 +1152,13 @@ fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
         .fill(super::estilos::color_superficie())
         .stroke(egui::Stroke::new(1.0_f32, super::estilos::color_borde()))
         .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(16))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 15,
+            spread: 0,
+            color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 52),
+        })
+        .inner_margin(egui::Margin::same(17))
         .show(ui, contenido);
 }
 

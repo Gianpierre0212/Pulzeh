@@ -2,11 +2,24 @@ use eframe::egui;
 
 /// Dibuja una barra de progreso con el valor y color recibidos.
 pub fn barra_progreso(ui: &mut egui::Ui, valor: f32, color: egui::Color32) {
-    ui.add(
-        egui::ProgressBar::new(valor.clamp(0.0, 1.0))
-            .fill(color)
-            .desired_height(12.0),
+    let altura = 11.0;
+    let (rectangulo, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), altura),
+        egui::Sense::hover(),
     );
+    let radio = egui::CornerRadius::same(6);
+    let pintor = ui.painter();
+    pintor.rect_filled(rectangulo, radio, super::estilos::color_pista());
+
+    let fraccion = valor.clamp(0.0, 1.0);
+    if fraccion > 0.0 {
+        let ancho_relleno = rectangulo.width() * fraccion;
+        let rectangulo_relleno = egui::Rect::from_min_max(
+            rectangulo.min,
+            egui::pos2(rectangulo.left() + ancho_relleno, rectangulo.bottom()),
+        );
+        pintor.rect_filled(rectangulo_relleno, radio, color);
+    }
 }
 pub fn estado_recurso(porcentaje: f32) -> &'static str {
     if porcentaje < 60.0 {

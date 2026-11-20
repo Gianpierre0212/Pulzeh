@@ -13,6 +13,7 @@ pub fn aplicar(contexto: &egui::Context) {
     visuales.selection.bg_fill = color_seleccion();
     visuales.selection.stroke = egui::Stroke::new(1.0_f32, color_acento());
     visuales.window_stroke = egui::Stroke::new(1.0_f32, color_borde());
+    visuales.window_corner_radius = egui::CornerRadius::same(12);
     visuales.widgets.noninteractive.bg_fill = color_superficie();
     visuales.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, color_texto());
     visuales.widgets.inactive.bg_fill = color_superficie_suave();
@@ -21,41 +22,78 @@ pub fn aplicar(contexto: &egui::Context) {
     visuales.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, color_texto());
     visuales.widgets.active.bg_fill = color_seleccion();
     visuales.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, color_acento());
+    visuales.widgets.open.bg_fill = color_seleccion();
+    visuales.widgets.open.fg_stroke = egui::Stroke::new(1.0_f32, color_texto());
+    visuales.widgets.noninteractive.corner_radius = egui::CornerRadius::same(9);
+    visuales.widgets.inactive.corner_radius = egui::CornerRadius::same(9);
+    visuales.widgets.hovered.corner_radius = egui::CornerRadius::same(9);
+    visuales.widgets.active.corner_radius = egui::CornerRadius::same(9);
+    visuales.widgets.open.corner_radius = egui::CornerRadius::same(9);
+    visuales.button_frame = false;
+    visuales.collapsing_header_frame = false;
 
     contexto.set_visuals(visuales);
     contexto.style_mut(|estilo| {
-        estilo.spacing.item_spacing = egui::vec2(10.0, 8.0);
-        estilo.spacing.button_padding = egui::vec2(10.0, 6.0);
+        estilo.spacing.item_spacing = egui::vec2(10.0, 7.0);
+        estilo.spacing.button_padding = egui::vec2(11.0, 8.0);
         estilo.visuals.menu_corner_radius = egui::CornerRadius::same(10);
     });
 }
 
+/// Carga Segoe UI del propio Windows y mantiene las fuentes integradas como respaldo.
+pub fn cargar_fuente_sistema(contexto: &egui::Context) {
+    let Some(directorio_windows) = std::env::var_os("WINDIR") else {
+        return;
+    };
+    let ruta_fuente = std::path::PathBuf::from(directorio_windows)
+        .join("Fonts")
+        .join("segoeui.ttf");
+    let Ok(datos_fuente) = std::fs::read(ruta_fuente) else {
+        return;
+    };
+
+    let nombre_fuente = "Segoe UI PULZEH".to_string();
+    let mut fuentes = egui::FontDefinitions::default();
+    fuentes.font_data.insert(
+        nombre_fuente.clone(),
+        std::sync::Arc::new(egui::FontData::from_owned(datos_fuente)),
+    );
+    if let Some(familia) = fuentes.families.get_mut(&egui::FontFamily::Proportional) {
+        familia.insert(0, nombre_fuente);
+    }
+    contexto.set_fonts(fuentes);
+}
+
 pub fn color_fondo() -> egui::Color32 {
-    egui::Color32::from_rgb(16, 19, 24)
+    egui::Color32::from_rgb(12, 16, 21)
 }
 
 pub fn color_barra_lateral() -> egui::Color32 {
-    egui::Color32::from_rgb(19, 23, 29)
+    egui::Color32::from_rgb(16, 22, 29)
 }
 
 pub fn color_superficie() -> egui::Color32 {
-    egui::Color32::from_rgb(25, 31, 39)
+    egui::Color32::from_rgb(22, 29, 37)
 }
 
 pub fn color_superficie_suave() -> egui::Color32 {
-    egui::Color32::from_rgb(31, 39, 48)
+    egui::Color32::from_rgb(30, 39, 49)
+}
+
+pub fn color_pista() -> egui::Color32 {
+    egui::Color32::from_rgb(9, 13, 17)
 }
 
 pub fn color_borde() -> egui::Color32 {
-    egui::Color32::from_rgb(48, 59, 69)
+    egui::Color32::from_rgb(42, 54, 66)
 }
 
 pub fn color_seleccion() -> egui::Color32 {
-    egui::Color32::from_rgb(31, 59, 66)
+    egui::Color32::from_rgb(25, 82, 87)
 }
 
 pub fn color_texto() -> egui::Color32 {
-    egui::Color32::from_rgb(231, 237, 242)
+    egui::Color32::from_rgb(241, 245, 249)
 }
 
 /// Color de acento principal para selección y actividad del procesador.

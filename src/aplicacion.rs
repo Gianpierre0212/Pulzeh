@@ -5,6 +5,7 @@ use sysinfo::{Networks, ProcessesToUpdate, System};
 use crate::{interfaz, modelos, sistema};
 
 pub struct AplicacionPulzeh {
+    logo_pulzeh: egui::TextureHandle,
     sistema: System,
     redes: Networks,
     estadisticas_red: sistema::red::EstadisticasRed,
@@ -29,7 +30,18 @@ pub struct AplicacionPulzeh {
 }
 
 impl AplicacionPulzeh {
-    pub fn nueva() -> Self {
+    pub fn nueva(contexto: &egui::Context) -> Self {
+        // Decodificamos el logo PNG una vez y reutilizamos su textura en la barra lateral.
+        let imagen_logo =
+            eframe::icon_data::from_png_bytes(include_bytes!("../assets/logos/pulzeh_logo.png"))
+                .expect("El logo de PULZEH debe ser un PNG válido.");
+        let color_logo = egui::ColorImage::from_rgba_unmultiplied(
+            [imagen_logo.width as usize, imagen_logo.height as usize],
+            &imagen_logo.rgba,
+        );
+        let logo_pulzeh =
+            contexto.load_texture("logo_pulzeh", color_logo, egui::TextureOptions::LINEAR);
+
         let mut sistema = System::new_all();
         sistema.refresh_all();
         let redes = Networks::new_with_refreshed_list();
@@ -38,6 +50,7 @@ impl AplicacionPulzeh {
         estadisticas_red.conexiones_tcp = sistema::red::leer_conexiones_por_aplicacion(&sistema);
 
         Self {
+            logo_pulzeh,
             sistema,
             redes,
             estadisticas_red,
@@ -134,6 +147,7 @@ impl eframe::App for AplicacionPulzeh {
 
         if let Some(nueva_vista) = interfaz::panel_principal::mostrar(
             contexto,
+            &self.logo_pulzeh,
             self.historial_cpu.is_empty(),
             self.uso_cpu_actual,
             promedio_cpu,

@@ -7,7 +7,6 @@ const ESPACIADO_SECCION: f32 = 15.0;
 
 #[derive(Clone, Copy)]
 enum Icono {
-    Marca,
     Resumen,
     Hardware,
     Procesos,
@@ -24,6 +23,7 @@ enum Icono {
 #[allow(clippy::too_many_arguments)]
 pub fn mostrar(
     contexto: &egui::Context,
+    logo_pulzeh: &egui::TextureHandle,
     cpu_sin_datos: bool,
     uso_cpu_actual: f32,
     promedio_cpu: f32,
@@ -57,13 +57,14 @@ pub fn mostrar(
             ui.vertical(|ui| {
                 ui.add_space(8.0);
                 ui.vertical_centered(|ui| {
-                    mostrar_icono(ui, Icono::Marca, 72.0, super::estilos::color_acento());
-                    ui.add_space(1.0);
-                    ui.label(
-                        egui::RichText::new("PULZEH")
-                            .size(25.0)
-                            .strong()
-                            .color(super::estilos::color_texto()),
+                    ui.add(
+                        egui::Image::new(logo_pulzeh)
+                            // Recorta el margen transparente del PNG sin modificar el archivo original.
+                            .uv(egui::Rect::from_min_max(
+                                egui::pos2(214.0 / 669.0, 99.0 / 373.0),
+                                egui::pos2(444.0 / 669.0, 267.0 / 373.0),
+                            ))
+                            .fit_to_exact_size(egui::vec2(184.0, 134.0)),
                     );
                     ui.label(
                         egui::RichText::new("MONITOR DE RENDIMIENTO")
@@ -239,43 +240,6 @@ fn pintar_icono(pintor: &egui::Painter, rect: egui::Rect, icono: Icono, color: e
     let trazo = egui::Stroke::new((ancho * 0.065).max(1.5), color);
 
     match icono {
-        Icono::Marca => {
-            let x = rect.left() + ancho * 0.19;
-            let y = rect.top() + ancho * 0.10;
-            let radio = egui::CornerRadius::same((ancho * 0.08) as u8);
-            pintor.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(x, y),
-                    egui::pos2(x + ancho * 0.16, y + ancho * 0.80),
-                ),
-                radio,
-                color,
-            );
-            pintor.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(x + ancho * 0.08, y),
-                    egui::pos2(x + ancho * 0.67, y + ancho * 0.16),
-                ),
-                radio,
-                color,
-            );
-            pintor.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(x + ancho * 0.08, y + ancho * 0.35),
-                    egui::pos2(x + ancho * 0.59, y + ancho * 0.51),
-                ),
-                radio,
-                color,
-            );
-            pintor.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(x + ancho * 0.59, y + ancho * 0.10),
-                    egui::pos2(x + ancho * 0.75, y + ancho * 0.43),
-                ),
-                radio,
-                color,
-            );
-        }
         Icono::Resumen => {
             let techo = egui::pos2(centro.x, rect.top() + ancho * 0.12);
             let izquierda = egui::pos2(rect.left() + ancho * 0.12, centro.y - ancho * 0.05);

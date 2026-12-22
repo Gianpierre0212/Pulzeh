@@ -21,10 +21,10 @@ pub fn barra_progreso(ui: &mut egui::Ui, valor: f32, color: egui::Color32) {
         pintor.rect_filled(rectangulo_relleno, radio, color);
     }
 }
-pub fn estado_recurso(porcentaje: f32) -> &'static str {
-    if porcentaje < 60.0 {
+pub fn estado_recurso(porcentaje: f32, limite: u8) -> &'static str {
+    if porcentaje < limite.saturating_sub(5) as f32 {
         "Normal"
-    } else if porcentaje < 85.0 {
+    } else if porcentaje < limite as f32 {
         "Atención"
     } else {
         "Alto"
@@ -50,5 +50,18 @@ pub fn color_nombre_estado(estado: &str) -> egui::Color32 {
         "Atención" => egui::Color32::from_rgb(235, 190, 70),
         "Normal" => egui::Color32::from_rgb(55, 211, 120),
         _ => egui::Color32::from_rgb(137, 149, 163),
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn respeta_el_umbral_del_usuario() {
+        assert_eq!(estado_recurso(68., 85), "Normal");
+        assert_eq!(estado_recurso(80., 85), "Atención");
+        assert_eq!(estado_recurso(85., 85), "Alto");
+        assert_eq!(estado_recurso(60., 60), "Alto");
+        assert_eq!(estado_recurso(100., 100), "Alto");
     }
 }

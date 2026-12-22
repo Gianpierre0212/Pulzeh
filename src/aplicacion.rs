@@ -170,6 +170,15 @@ impl eframe::App for AplicacionPulzeh {
             while let Ok(dato) = self.motor.try_recv() {
                 self.centro.motor = dato;
             }
+            if let Some(valor) = self.centro.motor {
+                let serie = &mut self.centro.historial_gpu;
+                if serie.len() >= 60 {
+                    serie.remove(0);
+                }
+                serie.push(valor);
+            } else {
+                self.centro.historial_gpu.clear();
+            }
             self.centro.red.push_back((descarga, subida));
             if self.centro.red.len() > 60 {
                 self.centro.red.pop_front();
@@ -241,9 +250,10 @@ impl eframe::App for AplicacionPulzeh {
         let estado_cpu = if self.historial_cpu.is_empty() {
             "Esperando"
         } else {
-            interfaz::componentes::estado_recurso(self.uso_cpu_actual)
+            interfaz::componentes::estado_recurso(self.uso_cpu_actual, self.centro.limite)
         };
-        let estado_memoria = interfaz::componentes::estado_recurso(porcentaje_memoria);
+        let estado_memoria =
+            interfaz::componentes::estado_recurso(porcentaje_memoria, self.centro.limite);
         let estado_general = interfaz::componentes::estado_general(estado_cpu, estado_memoria);
 
         if let Some(nueva_vista) = interfaz::panel_principal::mostrar(

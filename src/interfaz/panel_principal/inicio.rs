@@ -22,7 +22,7 @@ pub(super) fn titular(t: impl Into<String>, tam: f32) -> RichText {
     }
 }
 
-fn accion(ui: &mut Ui, t: &str) -> bool {
+pub(super) fn accion(ui: &mut Ui, t: &str) -> bool {
     ui.add(
         egui::Button::new(titular(t, 14.).color(Color32::from_rgb(9, 30, 35)))
             .fill(color_acento())
@@ -51,7 +51,35 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
     let revisando = a.actual.is_some() && n < 5;
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 193.), egui::Sense::hover());
     let p = ui.painter_at(area);
-    p.rect_filled(area, 20, Color32::from_rgb(25, 41, 56));
+    p.rect_filled(area, 20, Color32::from_rgb(14, 34, 52));
+    // Ondas vectoriales en la zona libre de la portada. Solo avanzan al recoger muestras.
+    let fase = cpu.last().copied().unwrap_or_default() * 0.025;
+    for j in 0..26 {
+        let k = j as f32 / 25.;
+        let curva = (0..=90)
+            .map(|i| {
+                let x = i as f32 / 90.;
+                let altura = (x * 8. + fase + 2.3 * k).sin() * 37. * x + (k - 0.5) * 61. * x;
+                pos2(
+                    area.left() + area.width() * (0.615 + 0.38 * x),
+                    area.center().y + altura,
+                )
+            })
+            .collect();
+        p.add(egui::Shape::line(
+            curva,
+            Stroke::new(
+                1_f32,
+                Color32::from_rgba_unmultiplied(55, (150. + 92. * k) as u8, 238, 42),
+            ),
+        ));
+    }
+    p.rect_stroke(
+        area,
+        20,
+        Stroke::new(1_f32, Color32::from_rgb(32, 73, 93)),
+        egui::StrokeKind::Inside,
+    );
     let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
     for i in (1..=22).rev() {
         p.circle_filled(
@@ -105,15 +133,15 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
     {
         let mut contenido = ui.new_child(egui::UiBuilder::new().max_rect(interior));
         let ui = &mut contenido;
-        ui.label(titular("PULZEH    /    REVISIÓN LOCAL", 12.).color(color_acento()));
+        ui.label(titular("DIAGNÓSTICO DEL SISTEMA", 12.).color(color_acento()));
         let titulo = if revisando {
             "Analizando el equipo"
         } else if n == 5 {
             "Revisión completada"
         } else {
-            "¿Cómo está tu PC?"
+            "Tu equipo en tiempo real"
         };
-        ui.label(titular(titulo, 29.));
+        ui.label(titular(titulo, 28.));
         let descripcion = if revisando {
             format!(
                 "{} de 5 muestras   ·   CPU, memoria y espacio disponible",
@@ -130,7 +158,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
                 ))
             )
         } else {
-            "Detecta cargas altas y compara el resultado de tus ajustes.".into()
+            "Revisa CPU, memoria y espacio libre en cinco muestras.".into()
         };
         ui.label(RichText::new(descripcion).color(Color32::from_rgb(195, 212, 223)));
         ui.add_space(4.);
@@ -170,7 +198,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
         for (i, (titulo, valor, color, serie)) in [
             ("Procesador", cpu.last().copied(), color_acento(), cpu),
             ("Memoria", ram.last().copied(), color_memoria(), ram),
-            ("Motor GPU", c.motor, gpu, &[][..]),
+            ("Motor GPU", c.motor, gpu, c.historial_gpu.as_slice()),
             (
                 "Disco libre",
                 crate::sistema::asistente::espacio_libre(discos).map(|b| b as f32 / 1000000000.),
@@ -208,21 +236,35 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
                         }
                     },
                 );
-                ui.label(titular(texto, 23.));
+                ui.label(titular(texto, 26.));
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 20.), egui::Sense::hover());
                 let p = ui.painter_at(rect);
                 if serie.len() > 1 {
-                    let linea = serie
+                    let linea: Vec<_> = serie
                         .iter()
                         .enumerate()
                         .map(|(j, v)| {
                             pos2(
-                                rect.left() + j as f32 * rect.width() / (serie.len() - 1) as f32,
+                                rect.left()
+                                    + j as f32 * (rect.width() - 3.) / (serie.len() - 1) as f32,
                                 rect.bottom() - 1. - v * 0.18,
                             )
                         })
                         .collect();
+                    for tramo in linea.windows(2) {
+                        p.add(egui::Shape::convex_polygon(
+                            vec![
+                                tramo[0],
+                                tramo[1],
+                                pos2(tramo[1].x, rect.bottom()),
+                                pos2(tramo[0].x, rect.bottom()),
+                            ],
+                            color.gamma_multiply(0.12),
+                            Stroke::NONE,
+                        ));
+                    }
+                    p.circle_filled(*linea.last().unwrap(), 2.8, color);
                     p.add(egui::Shape::line(linea, Stroke::new(1.8_f32, color)));
                 } else {
                     p.text(
@@ -281,7 +323,7 @@ pub(super) fn inicio(
             3,
             "Limpiar disco",
             "Archivos temporales",
-            Icono::Hardware,
+            Icono::Disco,
             Color32::from_rgb(255, 188, 104),
         ),
         (
@@ -295,7 +337,7 @@ pub(super) fn inicio(
             6,
             "Temperaturas",
             "Sensores en vivo",
-            Icono::Procesos,
+            Icono::Termometro,
             Color32::from_rgb(247, 150, 188),
         ),
     ];
@@ -305,6 +347,7 @@ pub(super) fn inicio(
                 ui.allocate_exact_size(vec2(ui.available_width(), 100.), egui::Sense::click());
             res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, nombre));
             let activo = res.hovered() || res.has_focus();
+            let avance = ui.ctx().animate_bool_with_time(res.id, activo, 0.16);
             let p = ui.painter_at(r);
             p.rect_filled(r, 16, color_superficie());
             p.rect_filled(
@@ -326,14 +369,14 @@ pub(super) fn inicio(
                 egui::StrokeKind::Inside,
             );
             let centro = r.min + vec2(30., 26.);
-            p.circle_filled(centro, 17., color.gamma_multiply(0.14));
+            p.circle_filled(centro, 17. + avance * 2., color.gamma_multiply(0.14));
             super::pintar_icono(
                 &p,
                 egui::Rect::from_center_size(centro, vec2(21., 21.)),
                 icono,
                 color,
             );
-            let flecha = r.right_top() + vec2(if activo { -19. } else { -23. }, 26.);
+            let flecha = r.right_top() + vec2(-23. + avance * 5., 26.);
             p.line_segment(
                 [flecha - vec2(13., 0.), flecha],
                 Stroke::new(1.7_f32, color),

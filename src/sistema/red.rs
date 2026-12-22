@@ -119,26 +119,16 @@ pub fn aplicar_resumen_fisico(estadisticas: &mut EstadisticasRed) {
 /// Esto cuenta conexiones; no mide bytes transferidos por aplicación.
 #[cfg(windows)]
 pub fn leer_conexiones_por_aplicacion(sistema: &sysinfo::System) -> Vec<ConexionAplicacion> {
-    use std::collections::HashMap;
-
     let mut conexiones = Vec::new();
     leer_tabla_tcp_ipv4(&mut conexiones);
     leer_tabla_tcp_ipv6(&mut conexiones);
 
-    let mut por_proceso: HashMap<(u32, String), Vec<ConexionAplicacion>> = HashMap::new();
-    for mut conexion in conexiones {
+    for conexion in &mut conexiones {
         if let Some(proceso) = sistema.process(sysinfo::Pid::from_u32(conexion.pid)) {
             conexion.nombre_proceso = proceso.name().to_string_lossy().into_owned();
         }
-        por_proceso
-            .entry((conexion.pid, conexion.nombre_proceso.clone()))
-            .or_default()
-            .push(conexion);
     }
-
-    let mut salida: Vec<_> = por_proceso.into_values().flatten().collect();
-    salida.sort_by(|a, b| a.nombre_proceso.cmp(&b.nombre_proceso));
-    salida
+    conexiones
 }
 
 #[cfg(windows)]
@@ -304,12 +294,13 @@ pub fn enriquecer_desde_windows(estadisticas: &mut EstadisticasRed) {
             .find(|interfaz| {
                 interfaz.nombre.eq_ignore_ascii_case(&alias)
                     || interfaz.nombre.eq_ignore_ascii_case(&descripcion)
-                    || alias.eq_ignore_ascii_case(&interfaz.nombre)
             });
 
         if let Some(interfaz) = entrada {
             interfaz.nombre = if alias.is_empty() { descripcion } else { alias };
             interfaz.tipo = match fila.Type {
+                // netioapi.h: bit 0 = hardware, bit 1 = filtro.
+                6 | 71 if fila.InterfaceAndOperStatusFlags._bitfield & 3 != 1 => "Virtual o filtro",
                 6 => "Ethernet",
                 71 => "Wi-Fi",
                 24 => "Loopback",

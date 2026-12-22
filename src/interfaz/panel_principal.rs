@@ -3,7 +3,7 @@ use crate::sistema::red::EstadisticasRed;
 use eframe::egui;
 use egui_plot::{Line, Plot, PlotPoints, Points};
 
-const ESPACIADO_SECCION: f32 = 15.0;
+const ESPACIADO_SECCION: f32 = 10.0;
 
 #[derive(Clone, Copy)]
 enum Icono {
@@ -46,13 +46,13 @@ pub fn mostrar(
     centro: &mut crate::modelos::Centro,
 ) -> Option<Vista> {
     let mut nueva_vista = None;
-    let ancho_logo = 184.0;
+    let ancho_logo = 142.0;
     let tamano_original_logo = logo_pulzeh.size_vec2();
     let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
 
     egui::SidePanel::left("navegacion_pulzeh")
         .resizable(false)
-        .exact_width(224.0)
+        .exact_width(208.0)
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_barra_lateral())
@@ -76,7 +76,7 @@ pub fn mostrar(
                     );
                 });
 
-                ui.add_space(34.0);
+                ui.add_space(12.0);
                 ui.label(
                     egui::RichText::new("MENÚ PRINCIPAL")
                         .small()
@@ -138,9 +138,13 @@ pub fn mostrar(
                         );
                         ui.add_space(6.0);
                         ui.label(
-                            egui::RichText::new("MEDICIÓN LOCAL")
-                                .small()
-                                .color(super::estilos::color_secundario()),
+                            egui::RichText::new(if centro.ahorro {
+                                "AHORRO  ·  3 s"
+                            } else {
+                                "EN VIVO  ·  1 s"
+                            })
+                            .small()
+                            .color(super::estilos::color_secundario()),
                         );
                     });
                 });
@@ -151,7 +155,7 @@ pub fn mostrar(
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_fondo())
-                .inner_margin(egui::Margin::same(28)),
+                .inner_margin(egui::Margin::same(22)),
         )
         .show(contexto, |ui| {
             egui::ScrollArea::vertical()
@@ -175,6 +179,7 @@ pub fn mostrar(
                             nombre_sistema,
                             version_sistema,
                             estadisticas_red,
+                            centro,
                         );
                     }
                     Vista::Centro => {
@@ -190,18 +195,7 @@ pub fn mostrar(
                             memoria_total_gb,
                             discos,
                             componentes,
-                        );
-                        ui.add_space(15.);
-                        tarjeta_detalle(
-                            ui,
-                            "GRÁFICOS",
-                            if centro.gpu.is_empty() {
-                                "Consultando adaptadores…"
-                            } else {
-                                &centro.gpu
-                            },
-                            "Adaptadores informados por Windows",
-                            super::estilos::color_acento(),
+                            centro,
                         );
                     }
                     Vista::Procesos => mostrar_pantalla_procesos(
@@ -260,7 +254,7 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
         egui::pos2(rectangulo.left() + 54.0, rectangulo.center().y),
         egui::Align2::LEFT_CENTER,
         titulo,
-        egui::FontId::proportional(15.0),
+        egui::FontId::proportional(16.0),
         super::estilos::color_texto(),
     );
     respuesta.clicked()
@@ -469,11 +463,13 @@ fn mostrar_dashboard(
     nombre_sistema: &str,
     version_sistema: &str,
     estadisticas_red: &EstadisticasRed,
+    centro: &crate::modelos::Centro,
 ) {
     mostrar_cabecera_dashboard(
         ui,
         &format!("{nombre_sistema} {version_sistema}"),
         estado_general,
+        centro,
     );
     ui.add_space(ESPACIADO_SECCION);
 
@@ -501,7 +497,7 @@ fn mostrar_dashboard(
     });
 
     ui.add_space(ESPACIADO_SECCION);
-    mostrar_tarjeta_red(ui, estadisticas_red);
+    mostrar_tarjeta_red(ui, estadisticas_red, centro);
 
     ui.add_space(ESPACIADO_SECCION);
 
@@ -541,7 +537,12 @@ fn mostrar_dashboard(
     });
 }
 
-fn mostrar_cabecera_dashboard(ui: &mut egui::Ui, sistema: &str, estado: &str) {
+fn mostrar_cabecera_dashboard(
+    ui: &mut egui::Ui,
+    sistema: &str,
+    estado: &str,
+    centro: &crate::modelos::Centro,
+) {
     ui.horizontal(|ui| {
         ui.heading(
             egui::RichText::new("Resumen del sistema")
@@ -553,13 +554,31 @@ fn mostrar_cabecera_dashboard(ui: &mut egui::Ui, sistema: &str, estado: &str) {
         insignia_estado(ui, estado);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
-                egui::RichText::new("↻  Actualización cada segundo")
-                    .color(super::estilos::color_secundario()),
+                egui::RichText::new(if centro.ahorro {
+                    "Ahorro · cada 3 s"
+                } else {
+                    "En vivo · cada 1 s"
+                })
+                .color(super::estilos::color_secundario()),
             );
         });
     });
     ui.add_space(2.0);
-    ui.label(egui::RichText::new(sistema).color(super::estilos::color_secundario()));
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new(format!("{sistema}   /   {}", centro.ultima))
+                .color(super::estilos::color_secundario()),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.colored_label(
+                egui::Color32::from_rgb(188, 158, 255),
+                centro
+                    .motor
+                    .map_or_else(|| "GPU · Sin lectura".into(), |v| format!("GPU  {v:.1}%")),
+            )
+            .on_hover_text("Motor gráfico con más actividad");
+        });
+    });
 }
 
 fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
@@ -599,7 +618,7 @@ fn tarjeta_recurso(
                 .fill(color.gamma_multiply(0.13))
                 .corner_radius(egui::CornerRadius::same(12))
                 .inner_margin(egui::Margin::same(12))
-                .show(ui, |ui| mostrar_icono(ui, icono, 42.0, color));
+                .show(ui, |ui| mostrar_icono(ui, icono, 36.0, color));
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -622,14 +641,14 @@ fn tarjeta_recurso(
                 if sin_datos {
                     ui.label(
                         egui::RichText::new("Midiendo…")
-                            .size(46.0)
+                            .size(33.0)
                             .strong()
                             .color(super::estilos::color_secundario()),
                     );
                 } else {
                     ui.label(
                         egui::RichText::new(format!("{porcentaje:.1}%"))
-                            .size(47.0)
+                            .size(43.0)
                             .strong()
                             .color(super::estilos::color_texto()),
                     );
@@ -692,7 +711,8 @@ fn tarjeta_grafico(
         });
         ui.add_space(7.0);
         Plot::new(id)
-            .height(214.0)
+            .height((ui.ctx().content_rect().height() - 693.).clamp(95., 188.))
+            .show_background(false)
             // El eje vertical siempre representa el rango real de 0 a 100 %.
             .default_y_bounds(0.0, 100.0)
             // El eje temporal crece con cada muestra hasta completar el minuto.
@@ -744,6 +764,7 @@ fn mostrar_hardware(
     memoria_total_gb: f32,
     discos: &sysinfo::Disks,
     componentes: &sysinfo::Components,
+    centro: &crate::modelos::Centro,
 ) {
     mostrar_cabecera(ui, "Hardware", "Información detectada del equipo", None);
     ui.add_space(ESPACIADO_SECCION);
@@ -777,21 +798,29 @@ fn mostrar_hardware(
     });
 
     ui.add_space(ESPACIADO_SECCION);
-    tarjeta(ui, |ui| {
-        ui.label(
-            egui::RichText::new("SISTEMA OPERATIVO")
-                .small()
-                .strong()
-                .color(super::estilos::color_acento()),
+    ui.columns(2, |cols| {
+        tarjeta_detalle(
+            &mut cols[0],
+            "SISTEMA OPERATIVO",
+            &format!("{nombre_sistema} {version_sistema}"),
+            &centro.ultima,
+            super::estilos::color_acento(),
         );
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new(nombre_sistema).size(18.0).strong());
-        ui.label(
-            egui::RichText::new(format!("Versión {version_sistema}"))
-                .color(super::estilos::color_secundario()),
+        tarjeta_detalle(
+            &mut cols[1],
+            "GRÁFICOS",
+            if centro.gpu.is_empty() {
+                "Consultando adaptadores…"
+            } else {
+                &centro.gpu
+            },
+            &centro.motor.map_or_else(
+                || "Actividad no disponible".into(),
+                |v| format!("Motor más ocupado · {v:.1}%"),
+            ),
+            egui::Color32::from_rgb(188, 158, 255),
         );
     });
-
     ui.add_space(ESPACIADO_SECCION);
     ui.label(
         egui::RichText::new("Uso por núcleo lógico")
@@ -801,23 +830,20 @@ fn mostrar_hardware(
     ui.add_space(9.0);
 
     tarjeta(ui, |ui| {
-        egui::Grid::new("uso_por_nucleo")
-            .num_columns(2)
-            .spacing([18.0, 12.0])
-            .show(ui, |ui| {
-                for (indice, cpu) in sistema.cpus().iter().enumerate() {
-                    ui.vertical(|ui| {
+        let n = if ui.available_width() > 1000. { 4 } else { 3 };
+        for (fila, grupo) in sistema.cpus().chunks(n).enumerate() {
+            ui.columns(n, |columnas| {
+                for (i, cpu) in grupo.iter().enumerate() {
+                    let indice = fila * n + i;
+                    columnas[i].vertical(|ui| {
                         let frecuencia = if cpu.frequency() > 0 {
                             format!("{} MHz", cpu.frequency())
                         } else {
-                            "Frecuencia no disponible".to_string()
+                            "Sin frecuencia".to_string()
                         };
 
                         ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("Núcleo lógico {}", indice + 1))
-                                    .strong(),
-                            );
+                            ui.label(egui::RichText::new(format!("CPU {}", indice + 1)).strong());
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -838,12 +864,10 @@ fn mostrar_hardware(
                             super::estilos::color_acento(),
                         );
                     });
-
-                    if indice % 2 == 1 {
-                        ui.end_row();
-                    }
                 }
             });
+            ui.add_space(7.);
+        }
     });
 
     ui.add_space(ESPACIADO_SECCION);
@@ -967,23 +991,54 @@ fn mostrar_pantalla_procesos(
     );
     ui.add_space(ESPACIADO_SECCION);
 
+    let mut tcp = std::collections::HashMap::<u32, usize>::new();
+    for conexion in &red.conexiones_tcp {
+        *tcp.entry(conexion.pid).or_default() += 1;
+    }
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_sized(
+                    [260., 32.],
+                    egui::TextEdit::singleline(filtro).hint_text("Buscar nombre o PID"),
+                )
+                .changed()
+            {
+                centro.pagina = 0;
+            }
+            if ui
+                .checkbox(&mut centro.solo_red, "Con conexiones TCP")
+                .changed()
+            {
+                centro.pagina = 0;
+            }
+            if ui.button("Restablecer").clicked() {
+                filtro.clear();
+                centro.solo_red = false;
+                centro.pagina = 0;
+                centro.orden = 0;
+                centro.inverso = false;
+            }
+        });
+    });
     let cantidad_cpu_logica = sistema.cpus().len().max(1) as f32;
     ui.horizontal_wrapped(|ui| {
         ui.label("Ordenar por");
-        for (i, nombre) in ["CPU", "RAM", "Nombre", "PID"].iter().enumerate() {
+        for (i, nombre) in ["CPU", "RAM", "Nombre", "PID", "TCP"].iter().enumerate() {
             ui.selectable_value(&mut centro.orden, i, *nombre);
         }
         ui.checkbox(&mut centro.inverso, "Invertir");
-        if ui.button("Limpiar búsqueda").clicked() {
-            filtro.clear();
-        }
     });
     let filtro_normalizado = filtro.trim().to_lowercase();
     let mut procesos: Vec<_> = sistema
         .processes()
         .iter()
         .filter(|(pid, proceso)| {
-            pid.to_string() == filtro_normalizado
+            if centro.solo_red && !tcp.contains_key(&pid.as_u32()) {
+                return false;
+            }
+            filtro_normalizado.is_empty()
+                || pid.to_string() == filtro_normalizado
                 || proceso
                     .name()
                     .to_string_lossy()
@@ -996,6 +1051,7 @@ fn mostrar_pantalla_procesos(
             1 => b.memory().cmp(&a.memory()),
             2 => a.name().cmp(b.name()),
             3 => pa.cmp(pb),
+            4 => tcp.get(&pb.as_u32()).cmp(&tcp.get(&pa.as_u32())),
             _ => (b.cpu_usage() / cantidad_cpu_logica)
                 .total_cmp(&(a.cpu_usage() / cantidad_cpu_logica))
                 .then_with(|| a.name().cmp(b.name())),
@@ -1007,78 +1063,161 @@ fn mostrar_pantalla_procesos(
     }
     let cantidad_procesos = procesos.len();
 
-    tarjeta(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Buscar proceso").strong());
-            ui.add_space(10.0);
-            ui.add_sized(
-                [ui.available_width().min(360.0), 32.0],
-                egui::TextEdit::singleline(filtro).hint_text("Nombre o PID…"),
+    if let Some(activa) = &centro.prioridad {
+        let mut restaurada = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                super::estilos::color_acento(),
+                format!(
+                    "Prioridad reducida · {} · PID {}",
+                    activa.nombre, activa.pid
+                ),
             );
+            if ui.button("Restaurar prioridad").clicked() {
+                restaurada = activa.restaurar();
+                centro.ajuste = if restaurada {
+                    "Ajuste finalizado"
+                } else {
+                    "Windows no permitió restaurar la prioridad"
+                }
+                .into();
+            }
         });
-    });
-    ui.add_space(12.0);
-
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(format!("{cantidad_procesos} procesos encontrados")).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                egui::RichText::new("CPU relativa al equipo")
-                    .small()
-                    .color(super::estilos::color_secundario()),
-            );
-        });
-    });
-    ui.add_space(8.0);
-
-    tarjeta(ui, |ui| {
-        egui::Grid::new("tabla_procesos")
-            .striped(true)
-            .num_columns(4)
-            .min_col_width(60.0)
-            .show(ui, |ui| {
-                ui.strong("Proceso");
-                ui.strong("PID");
-                ui.strong("CPU");
-                ui.strong("Memoria");
-                ui.end_row();
-
-                for (pid, proceso) in procesos {
-                    ui.push_id((pid.as_u32(), proceso.start_time()), |ui| {
-                        ui.collapsing(proceso.name().to_string_lossy(), |ui| {
-                            ui.label(format!("Tiempo activo: {} min", proceso.run_time() / 60));
-                            ui.label(format!(
-                                "Proceso padre: {}",
-                                proceso
-                                    .parent()
-                                    .map(|p| p.to_string())
-                                    .unwrap_or_else(|| "Sin datos".into())
-                            ));
-                            let destinos: Vec<_> = red
-                                .conexiones_tcp
-                                .iter()
-                                .filter(|c| c.pid == pid.as_u32())
-                                .collect();
-                            ui.label(format!("Conexiones TCP observadas: {}", destinos.len()));
-                            for c in destinos {
-                                ui.monospace(format!(
-                                    "{} · puerto {}",
-                                    c.direccion_remota, c.puerto_remoto
-                                ));
-                            }
-                        });
-                    });
-                    ui.label(pid.to_string());
-                    ui.label(format!("{:.1}%", proceso.cpu_usage() / cantidad_cpu_logica));
-                    ui.label(formatear_bytes(proceso.memory()));
-                    ui.end_row();
+        if restaurada {
+            centro.prioridad = None;
+        }
+    }
+    if !centro.ajuste.is_empty() {
+        ui.label(&centro.ajuste);
+    }
+    if let Some((pid, inicio)) = centro.seleccionado {
+        tarjeta(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(format!("Detalle · PID {pid}"));
+                if ui.button("Cerrar detalle").clicked() {
+                    centro.seleccionado = None;
                 }
             });
+            if let Some(p) = sistema
+                .process(sysinfo::Pid::from_u32(pid))
+                .filter(|p| p.start_time() == inicio)
+            {
+                ui.heading(p.name().to_string_lossy());
+                ui.label(format!(
+                    "CPU {:.1}%   ·   RAM {}   ·   Activo {} min   ·   PID padre {}",
+                    p.cpu_usage() / cantidad_cpu_logica,
+                    formatear_bytes(p.memory()),
+                    p.run_time() / 60,
+                    p.parent().map_or_else(|| "—".into(), |v| v.to_string())
+                ));
+                ui.collapsing(
+                    format!("Conexiones TCP ({})", tcp.get(&pid).copied().unwrap_or(0)),
+                    |ui| {
+                        for c in red.conexiones_tcp.iter().filter(|c| c.pid == pid) {
+                            ui.monospace(format!(
+                                "{} · puerto {}",
+                                c.direccion_remota, c.puerto_remoto
+                            ));
+                        }
+                    },
+                );
+                if centro.prioridad.is_none() {
+                    ui.label("Reducir la prioridad cede CPU a otras tareas y puede ralentizar esta aplicación. Se revierte al salir de PULZEH.");
+                    if ui.button("Reducir prioridad de este proceso").clicked() {
+                        match crate::sistema::rendimiento::Prioridad::reducir(
+                            pid,
+                            inicio,
+                            p.name().to_string_lossy().into_owned(),
+                        ) {
+                            Ok(v) => {
+                                centro.prioridad = Some(v);
+                                centro.ajuste.clear();
+                            }
+                            Err(e) => centro.ajuste = e,
+                        }
+                    }
+                }
+            } else {
+                ui.label("El proceso ya terminó.");
+            }
+        });
+    }
+    let paginas = cantidad_procesos.div_ceil(20).max(1);
+    centro.pagina = centro.pagina.min(paginas - 1);
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(format!("{cantidad_procesos} procesos"));
+        if ui
+            .add_enabled(centro.pagina > 0, egui::Button::new("Anterior"))
+            .clicked()
+        {
+            centro.pagina -= 1;
+        }
+        ui.label(format!("{} / {paginas}", centro.pagina + 1));
+        if ui
+            .add_enabled(centro.pagina + 1 < paginas, egui::Button::new("Siguiente"))
+            .clicked()
+        {
+            centro.pagina += 1;
+        }
+    });
+    tarjeta(ui, |ui| {
+        if procesos.is_empty() {
+            ui.label("Sin coincidencias. Prueba otro nombre o quita el filtro TCP.");
+            return;
+        }
+        let ancho = (ui.available_width() - 40.) * 0.38;
+        ui.horizontal(|ui| {
+            ui.add_sized([ancho, 20.], egui::Label::new("Aplicación"));
+            ui.columns(4, |c| {
+                for (col, t) in c.iter_mut().zip(["PID", "CPU", "RAM", "TCP"]) {
+                    col.strong(t);
+                }
+            });
+        });
+        ui.separator();
+        for (pid, p) in procesos.into_iter().skip(centro.pagina * 20).take(20) {
+            let clave = (pid.as_u32(), p.start_time());
+            ui.push_id(clave, |ui| {
+                ui.horizontal(|ui| {
+                    let nombre = p.name().to_string_lossy();
+                    if ui
+                        .add_sized(
+                            [ancho, 26.],
+                            egui::Button::selectable(
+                                centro.seleccionado == Some(clave),
+                                nombre.as_ref(),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(nombre.as_ref())
+                        .clicked()
+                    {
+                        centro.seleccionado = Some(clave);
+                    }
+                    ui.columns(4, |c| {
+                        c[0].weak(pid.to_string());
+                        c[1].colored_label(
+                            super::estilos::color_acento(),
+                            format!("{:.1}%", p.cpu_usage() / cantidad_cpu_logica),
+                        );
+                        c[2].colored_label(
+                            super::estilos::color_memoria(),
+                            formatear_bytes(p.memory()),
+                        );
+                        c[3].label(tcp.get(&clave.0).copied().unwrap_or(0).to_string());
+                    });
+                });
+            });
+        }
     });
 }
 
 /// Presenta el resumen de red y mantiene los detalles técnicos plegados.
-fn mostrar_tarjeta_red(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
+fn mostrar_tarjeta_red(
+    ui: &mut egui::Ui,
+    estadisticas: &EstadisticasRed,
+    centro: &crate::modelos::Centro,
+) {
     tarjeta(ui, |ui| {
         ui.horizontal(|ui| {
             mostrar_icono(ui, Icono::Red, 27.0, super::estilos::color_acento());
@@ -1089,9 +1228,11 @@ fn mostrar_tarjeta_red(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
                     .color(super::estilos::color_texto()),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let etiqueta = if estadisticas.resumen_fisico_confirmado {
+                let etiqueta = if estadisticas.interfaces == 0 {
+                    "Sin adaptadores".to_string()
+                } else if estadisticas.resumen_fisico_confirmado {
                     format!(
-                        "{} Ethernet/Wi-Fi conectados · {} detectados",
+                        "En uso para el cálculo: {} de {} adaptadores",
                         estadisticas.interfaces_fisicas_activas, estadisticas.interfaces
                     )
                 } else {
@@ -1107,82 +1248,86 @@ fn mostrar_tarjeta_red(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
         });
 
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            let ancho_total = ui.available_width();
-            let ancho_detalles = (ancho_total * 0.25).clamp(204.0, 274.0);
-            let ancho_metricas = (ancho_total - ancho_detalles - 14.0).max(430.0);
-
-            ui.allocate_ui_with_layout(
-                egui::vec2(ancho_metricas, 82.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    let area_metricas = ui.available_rect_before_wrap();
-                    ui.columns(4, |columnas| {
-                        metrica_red(
-                            &mut columnas[0],
-                            Icono::Descarga,
-                            "Descarga",
-                            &formatear_velocidad_red(estadisticas.descarga_bytes_segundo),
-                            super::estilos::color_acento(),
-                        );
-                        metrica_red(
-                            &mut columnas[1],
-                            Icono::Subida,
-                            "Subida",
-                            &formatear_velocidad_red(estadisticas.subida_bytes_segundo),
-                            super::estilos::color_memoria(),
-                        );
-                        metrica_red(
-                            &mut columnas[2],
-                            Icono::Recibidos,
-                            "Datos recibidos",
-                            &formatear_bytes(estadisticas.recibidos),
-                            super::estilos::color_acento(),
-                        );
-                        metrica_red(
-                            &mut columnas[3],
-                            Icono::Enviados,
-                            "Datos enviados",
-                            &formatear_bytes(estadisticas.enviados),
-                            super::estilos::color_memoria(),
-                        );
-                    });
-                    let paso = area_metricas.width() / 4.0;
-                    for indice in 1..4 {
-                        let x = area_metricas.left() + paso * indice as f32;
-                        ui.painter().line_segment(
-                            [
-                                egui::pos2(x, area_metricas.top() + 11.0),
-                                egui::pos2(x, area_metricas.bottom() - 11.0),
-                            ],
-                            egui::Stroke::new(1.0_f32, super::estilos::color_borde()),
-                        );
-                    }
-                },
+        ui.columns(4, |columnas| {
+            metrica_red(
+                &mut columnas[0],
+                Icono::Descarga,
+                "Descarga",
+                &formatear_velocidad_red(estadisticas.descarga_bytes_segundo),
+                super::estilos::color_acento(),
             );
-            ui.separator();
-            ui.allocate_ui_with_layout(
-                egui::vec2(ancho_detalles, 82.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    detalle_plegable(ui, "Adaptadores de red", "adaptadores_red", |ui| {
-                        mostrar_detalle_adaptadores(ui, estadisticas);
-                    });
-                    ui.add_space(5.0);
-                    detalle_plegable(
-                        ui,
-                        "Conexiones TCP por aplicación",
-                        "conexiones_tcp",
-                        |ui| mostrar_detalle_conexiones(ui, estadisticas),
-                    );
-                },
+            metrica_red(
+                &mut columnas[1],
+                Icono::Subida,
+                "Subida",
+                &formatear_velocidad_red(estadisticas.subida_bytes_segundo),
+                super::estilos::color_memoria(),
+            );
+            metrica_red(
+                &mut columnas[2],
+                Icono::Recibidos,
+                "Datos recibidos",
+                &formatear_bytes(estadisticas.recibidos),
+                super::estilos::color_acento(),
+            );
+            metrica_red(
+                &mut columnas[3],
+                Icono::Enviados,
+                "Datos enviados",
+                &formatear_bytes(estadisticas.enviados),
+                super::estilos::color_memoria(),
+            );
+        });
+        // Ambas curvas comparten escala para comparar descarga y subida.
+        let maximo = centro.red.iter().map(|(a, b)| a.max(*b)).fold(1., f64::max);
+        let (area, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.), egui::Sense::hover());
+        let pintor = ui.painter_at(area);
+        pintor.hline(
+            area.x_range(),
+            area.bottom() - 1.,
+            egui::Stroke::new(1_f32, super::estilos::color_borde()),
+        );
+        for (bajada, color) in [
+            (true, super::estilos::color_acento()),
+            (false, super::estilos::color_memoria()),
+        ] {
+            let puntos: Vec<_> = centro
+                .red
+                .iter()
+                .rev()
+                .enumerate()
+                .map(|(i, (a, b))| {
+                    let valor = if bajada { a } else { b };
+                    egui::pos2(
+                        area.right() - area.width() * i as f32 / 59.,
+                        area.bottom() - 2. - 34. * (*valor / maximo) as f32,
+                    )
+                })
+                .collect();
+            if puntos.len() > 1 {
+                pintor.add(egui::Shape::line(puntos, egui::Stroke::new(1.8_f32, color)));
+            }
+        }
+        ui.columns(2, |cols| {
+            detalle_plegable(
+                &mut cols[0],
+                "Adaptadores de red",
+                "adaptadores_red",
+                |ui| mostrar_detalle_adaptadores(ui, estadisticas),
+            );
+            detalle_plegable(
+                &mut cols[1],
+                "Conexiones TCP por aplicación",
+                "conexiones_tcp",
+                |ui| mostrar_detalle_conexiones(ui, estadisticas),
             );
         });
     });
 }
 
 fn metrica_red(ui: &mut egui::Ui, icono: Icono, titulo: &str, valor: &str, color: egui::Color32) {
-    ui.vertical_centered(|ui| {
+    ui.vertical(|ui| {
         ui.horizontal(|ui| {
             mostrar_icono(ui, icono, 18.0, color);
             ui.label(
@@ -1328,8 +1473,11 @@ fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
             spread: 0,
             color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 52),
         })
-        .inner_margin(egui::Margin::same(17))
-        .show(ui, contenido);
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            contenido(ui);
+        });
 }
 
 fn formatear_bytes(bytes: u64) -> String {
@@ -1406,7 +1554,32 @@ fn diagnostico(
     });
     ui.add_space(15.);
     tarjeta(ui, |ui| {
-        ui.heading("Consumo y alertas");
+        ui.horizontal_wrapped(|ui| {
+            mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_acento());
+            ui.heading("Consumo y alertas");
+            if let Some(p) = sistema.process(sysinfo::Pid::from_u32(std::process::id())) {
+                ui.colored_label(
+                    super::estilos::color_memoria(),
+                    format!(
+                        "PULZEH   {} de RAM  ·  {:.1}% CPU",
+                        formatear_bytes(p.memory()),
+                        p.cpu_usage() / sistema.cpus().len().max(1) as f32
+                    ),
+                );
+            }
+        });
+        let media = |v: &[f32]| v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32;
+        let consejo = if cpu.len() < 3 {
+            "Recopilando muestras para el diagnóstico…"
+        } else if media(ram) >= c.limite as f32 {
+            "Presión de memoria sostenida. Ordena Procesos por RAM y cierra las aplicaciones que ya no uses."
+        } else if media(cpu) >= c.limite as f32 {
+            "CPU elevada. Ordena Procesos por CPU y revisa la prioridad de las tareas secundarias."
+        } else {
+            "CPU y memoria por debajo de tu umbral en el promedio reciente."
+        };
+        ui.label(consejo);
+        ui.separator();
         ui.checkbox(
             &mut c.ahorro,
             "Modo ahorro · medir cada 3 segundos en lugar de cada segundo",
@@ -1468,7 +1641,19 @@ fn diagnostico(
     });
     ui.add_space(15.);
     tarjeta(ui, |ui| {
-        ui.heading("Historial de la sesión");
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Historial de la sesión");
+            if ui.button("Copiar informe").clicked() {
+                use std::fmt::Write;
+                let mut informe =
+                    String::from("Muestra;CPU (%);RAM (%);Descarga (B/s);Subida (B/s)\n");
+                for (i, ((a, b), (d, u))) in cpu.iter().zip(ram).zip(&c.red).enumerate() {
+                    let _ = writeln!(informe, "{};{a:.1};{b:.1};{d:.0};{u:.0}", i + 1);
+                }
+                ui.ctx().copy_text(informe);
+                c.mensaje = "Informe copiado al portapapeles".into();
+            }
+        });
         if c.avisos.is_empty() {
             ui.label("Sin cambios de alerta registrados.");
         } else {

@@ -1,16 +1,18 @@
 [package]
 name = "PULZEH"
-version = "0.5.0"
+version = "1.0.0"
 edition = "2024"
 
 [dependencies]
 eframe = "0.33"
 egui_plot = "0.34"
-sysinfo = "0.37"
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "network", "component"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",

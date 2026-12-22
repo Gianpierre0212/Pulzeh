@@ -10,7 +10,8 @@ pub struct AplicacionPulzeh {
     redes: Networks,
     estadisticas_red: sistema::red::EstadisticasRed,
     centro: modelos::Centro,
-    gpu: std::sync::mpsc::Receiver<String>,
+    motor: std::sync::mpsc::Receiver<Option<f32>>,
+    gpu: Option<std::sync::mpsc::Receiver<String>>,
     discos: Disks,
     componentes: Components,
     ultima_actualizacion_hardware: Instant,
@@ -48,16 +49,7 @@ impl AplicacionPulzeh {
         let logo_pulzeh =
             contexto.load_texture("logo_pulzeh", color_logo, egui::TextureOptions::LINEAR);
 
-        let (emisor, gpu) = std::sync::mpsc::channel();
-        // Consultamos el controlador una sola vez, fuera del hilo de la interfaz.
-        std::thread::spawn(move || {
-            use std::os::windows::process::CommandExt;
-            let datos=std::process::Command::new("powershell.exe")
-                .creation_flags(0x08000000)
-                .args(["-NoProfile","-NonInteractive","-Command","[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + ' · Controlador ' + $_.DriverVersion }"])
-                .output().ok().filter(|r|r.status.success()).map(|r|String::from_utf8_lossy(&r.stdout).trim().to_owned()).filter(|v|!v.is_empty()).unwrap_or_else(||"Información gráfica no disponible".into());
-            let _ = emisor.send(datos);
-        });
+        interfaz::estilos::aplicar(contexto);
         let mut sistema = System::new();
         sistema.refresh_cpu_all();
         sistema.refresh_memory();
@@ -73,12 +65,13 @@ impl AplicacionPulzeh {
         sistema::red::enriquecer_desde_windows(&mut estadisticas_red);
         sistema::red::aplicar_resumen_fisico(&mut estadisticas_red);
         estadisticas_red.conexiones_tcp = sistema::red::leer_conexiones_por_aplicacion(&sistema);
-        let discos = Disks::new_with_refreshed_list();
-        let componentes = Components::new_with_refreshed_list();
+        let discos = Disks::new();
+        let componentes = Components::new();
 
         Self {
             centro: modelos::Centro::cargar(),
-            gpu,
+            motor: sistema::rendimiento::vigilar_gpu(),
+            gpu: None,
             logo_pulzeh,
             sistema,
 
@@ -101,17 +94,26 @@ impl AplicacionPulzeh {
 
 impl eframe::App for AplicacionPulzeh {
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
-        // Aplicamos el estilo visual definido en el módulo de interfaz.
-        interfaz::estilos::aplicar(contexto);
-
-        // Actualizamos almacenamiento y sensores con menos frecuencia
-        // porque cambian mucho menos que el uso de CPU y memoria.
-        if let Ok(nombre) = self.gpu.try_recv() {
+        if self.vista_actual == modelos::Vista::Hardware && self.gpu.is_none() {
+            let (emisor, gpu) = std::sync::mpsc::channel();
+            // Consultamos el controlador una sola vez, fuera del hilo de la interfaz.
+            std::thread::spawn(move || {
+                use std::os::windows::process::CommandExt;
+                let datos=std::process::Command::new("powershell.exe")
+                .creation_flags(0x08000000)
+                .args(["-NoProfile","-NonInteractive","-Command","[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + ' · Controlador ' + $_.DriverVersion }"])
+                .output().ok().filter(|r|r.status.success()).map(|r|String::from_utf8_lossy(&r.stdout).trim().to_owned()).filter(|v|!v.is_empty()).unwrap_or_else(||"Información gráfica no disponible".into());
+                let _ = emisor.send(datos);
+            });
+            self.gpu = Some(gpu);
+        }
+        if let Some(nombre) = self.gpu.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.centro.gpu = nombre;
         }
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
         if self.vista_actual == modelos::Vista::Hardware
-            && self.ultima_actualizacion_hardware.elapsed().as_secs() >= 5
+            && (self.discos.list().is_empty()
+                || self.ultima_actualizacion_hardware.elapsed().as_secs() >= intervalo)
         {
             self.sistema.refresh_cpu_frequency();
             self.discos.refresh(true);
@@ -119,7 +121,7 @@ impl eframe::App for AplicacionPulzeh {
             self.ultima_actualizacion_hardware = Instant::now();
         }
 
-        // Solo actualizamos las mediciones una vez por segundo.
+        // El reloj de medición es independiente de los movimientos del puntero.
         if self.ultima_actualizacion.elapsed().as_secs() >= intervalo {
             if self.vista_actual != modelos::Vista::Hardware {
                 self.sistema.refresh_processes_specifics(
@@ -136,16 +138,31 @@ impl eframe::App for AplicacionPulzeh {
             let mut lectura_red = sistema::red::leer(&self.redes);
             sistema::red::enriquecer_desde_windows(&mut lectura_red);
             sistema::red::aplicar_resumen_fisico(&mut lectura_red);
-            if self.vista_actual != modelos::Vista::Hardware {
+            if matches!(
+                self.vista_actual,
+                modelos::Vista::Dashboard | modelos::Vista::Procesos
+            ) {
                 lectura_red.conexiones_tcp =
                     sistema::red::leer_conexiones_por_aplicacion(&self.sistema);
             }
-            let tiempo_transcurrido = self.ultima_actualizacion.elapsed().as_secs_f64();
+            let ahora = Instant::now();
+            let tiempo_transcurrido = ahora
+                .duration_since(self.ultima_actualizacion)
+                .as_secs_f64();
             let (descarga, subida) = sistema::red::calcular_velocidades(
                 &self.estadisticas_red,
                 &lectura_red,
                 tiempo_transcurrido,
             );
+            while let Ok(dato) = self.motor.try_recv() {
+                self.centro.motor = dato;
+            }
+            self.centro.red.push_back((descarga, subida));
+            if self.centro.red.len() > 60 {
+                self.centro.red.pop_front();
+            }
+            let t = System::uptime();
+            self.centro.ultima = format!("Activo {} h {:02} min", t / 3600, t / 60 % 60);
             self.estadisticas_red = sistema::red::EstadisticasRed {
                 descarga_bytes_segundo: descarga,
                 subida_bytes_segundo: subida,
@@ -175,7 +192,7 @@ impl eframe::App for AplicacionPulzeh {
             }
 
             // Reiniciamos el reloj para la siguiente actualización.
-            self.ultima_actualizacion = Instant::now();
+            self.ultima_actualizacion = ahora;
         }
 
         // Calculamos el promedio usando las mediciones guardadas.
@@ -229,7 +246,17 @@ impl eframe::App for AplicacionPulzeh {
             &mut self.filtro_procesos,
             &mut self.centro,
         ) {
+            if self.vista_actual != nueva_vista
+                && matches!(
+                    nueva_vista,
+                    modelos::Vista::Procesos | modelos::Vista::Dashboard
+                )
+            {
+                self.estadisticas_red.conexiones_tcp =
+                    sistema::red::leer_conexiones_por_aplicacion(&self.sistema);
+            }
             self.vista_actual = nueva_vista;
+            contexto.request_repaint();
         }
 
         contexto.request_repaint_after(

@@ -1,5 +1,14 @@
 #[derive(Default)]
 pub struct Centro {
+    pub prioridad: Option<crate::sistema::rendimiento::Prioridad>,
+    pub ajuste: String,
+    pub seleccionado: Option<(u32, u64)>,
+    pub motor: Option<f32>,
+    pub red: std::collections::VecDeque<(f64, f64)>,
+    pub ultima: String,
+    pub solo_red: bool,
+    pub pagina: usize,
+
     pub limite: u8,
     pub avisos: std::collections::VecDeque<String>,
     pub alto: bool,

@@ -29,11 +29,20 @@ pub fn aplicar(contexto: &egui::Context) {
     visuales.widgets.hovered.corner_radius = egui::CornerRadius::same(9);
     visuales.widgets.active.corner_radius = egui::CornerRadius::same(9);
     visuales.widgets.open.corner_radius = egui::CornerRadius::same(9);
-    visuales.button_frame = false;
+    visuales.button_frame = true;
     visuales.collapsing_header_frame = false;
 
     contexto.set_visuals(visuales);
     contexto.style_mut(|estilo| {
+        estilo
+            .text_styles
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(15.));
+        estilo
+            .text_styles
+            .insert(egui::TextStyle::Small, egui::FontId::proportional(13.));
+        estilo
+            .text_styles
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(14.));
         estilo.spacing.item_spacing = egui::vec2(10.0, 7.0);
         estilo.spacing.button_padding = egui::vec2(11.0, 8.0);
         estilo.visuals.menu_corner_radius = egui::CornerRadius::same(10);
@@ -65,15 +74,15 @@ pub fn cargar_fuente_sistema(contexto: &egui::Context) {
 }
 
 pub fn color_fondo() -> egui::Color32 {
-    egui::Color32::from_rgb(12, 16, 21)
+    egui::Color32::from_rgb(10, 15, 23)
 }
 
 pub fn color_barra_lateral() -> egui::Color32 {
-    egui::Color32::from_rgb(16, 22, 29)
+    egui::Color32::from_rgb(14, 21, 31)
 }
 
 pub fn color_superficie() -> egui::Color32 {
-    egui::Color32::from_rgb(22, 29, 37)
+    egui::Color32::from_rgb(20, 29, 41)
 }
 
 pub fn color_superficie_suave() -> egui::Color32 {
@@ -81,7 +90,7 @@ pub fn color_superficie_suave() -> egui::Color32 {
 }
 
 pub fn color_pista() -> egui::Color32 {
-    egui::Color32::from_rgb(9, 13, 17)
+    egui::Color32::from_rgb(42, 55, 72)
 }
 
 pub fn color_borde() -> egui::Color32 {
@@ -89,7 +98,7 @@ pub fn color_borde() -> egui::Color32 {
 }
 
 pub fn color_seleccion() -> egui::Color32 {
-    egui::Color32::from_rgb(25, 82, 87)
+    egui::Color32::from_rgb(19, 68, 75)
 }
 
 pub fn color_texto() -> egui::Color32 {
@@ -103,10 +112,10 @@ pub fn color_acento() -> egui::Color32 {
 
 /// Azul diferenciador para representar la memoria RAM.
 pub fn color_memoria() -> egui::Color32 {
-    egui::Color32::from_rgb(76, 145, 211)
+    egui::Color32::from_rgb(88, 164, 255)
 }
 
 /// Color secundario de etiquetas y texto de apoyo.
 pub fn color_secundario() -> egui::Color32 {
-    egui::Color32::from_rgb(151, 163, 176)
+    egui::Color32::from_rgb(169, 185, 203)
 }

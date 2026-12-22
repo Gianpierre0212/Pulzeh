@@ -30,6 +30,8 @@ pub struct Asistente {
     pub previo: String,
     pub mensaje: String,
     pub pendiente: Option<Receiver<Result<Planes, String>>>,
+    /// Consulta a la espera de una muestra con procesos para adjuntar evidencia real.
+    pub refrescar: Option<(String, std::time::Instant)>,
 }
 
 type Planes = (Vec<(String, String)>, String);

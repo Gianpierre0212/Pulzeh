@@ -473,7 +473,7 @@ pub(super) fn inicio(
         "Resumen",
         "Temperatura",
     ];
-    if let Some(tema) = asistente(ui, a, cpu, ram, c.limite, red) {
+    if let Some(tema) = asistente(ui, a, cpu, ram, c.limite, red, s, c.bateria.as_ref()) {
         abrir_panel = Some(tema);
     }
     if let Some(id) = abrir_panel {
@@ -725,7 +725,7 @@ fn contenido_herramienta(
         }
         6 => sensores(ui, &a.tareas),
         5 => {
-            let (_, resumen) = interpretar("", cpu, ram, c.limite, red);
+            let (_, resumen) = interpretar("", cpu, ram, c.limite, red, s, c.bateria.as_ref());
             ui.label(resumen);
             if accion(ui, "Ver rendimiento") {
                 *destino = Some(Vista::Dashboard);
@@ -1173,6 +1173,7 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
 }
 
 // El asistente solo propone acciones. Abrir una herramienta nunca aplica un ajuste.
+#[allow(clippy::too_many_arguments)]
 fn asistente(
     ui: &mut Ui,
     a: &mut Asistente,
@@ -1180,8 +1181,22 @@ fn asistente(
     ram: &std::collections::VecDeque<f32>,
     limite: u8,
     red: &EstadisticasRed,
+    s: &crate::sistema::muestreo::Lectura,
+    bateria: Option<&crate::sistema::energia::Bateria>,
 ) -> Option<usize> {
     let mut destino = None;
+    // Si la consulta se hizo sin muestra de procesos, se completa en cuanto llega una.
+    if let Some((pregunta, instante)) = a.refrescar.clone() {
+        let caducada = instante.elapsed().as_secs() >= 10;
+        if !s.procesos.is_empty() || caducada {
+            if let Some(entrada) = a.historial.iter_mut().find(|e| e.0 == pregunta) {
+                let (temas, respuesta) = interpretar(&pregunta, cpu, ram, limite, red, s, bateria);
+                entrada.1 = temas;
+                entrada.2 = respuesta;
+            }
+            a.refrescar = None;
+        }
+    }
     let violeta = color_violeta();
     let marco = egui::Frame::new()
         .fill(tono([21, 29, 51], [244, 242, 255]))
@@ -1296,9 +1311,11 @@ fn asistente(
             } else {
                 a.consulta.trim().to_owned()
             };
-            let (temas, respuesta) = interpretar(&pregunta, cpu, ram, limite, red);
-            a.historial.push_front((pregunta, temas, respuesta));
+            let (temas, respuesta) = interpretar(&pregunta, cpu, ram, limite, red, s, bateria);
+            let sin_procesos = s.procesos.is_empty();
+            a.historial.push_front((pregunta.clone(), temas, respuesta));
             a.historial.truncate(5);
+            a.refrescar = sin_procesos.then(|| (pregunta, std::time::Instant::now()));
             a.consulta.clear();
         }
         if !a.historial.is_empty() {
@@ -1371,12 +1388,140 @@ fn asistente(
     destino
 }
 
+/// Correlación de Pearson entre las últimas muestras alineadas de CPU y RAM.
+/// Solo se calcula si hay al menos 6 muestras y ambas series varían; si no,
+/// devuelve `None` en lugar de inventar una relación.
+fn correlacion(
+    a: &std::collections::VecDeque<f32>,
+    b: &std::collections::VecDeque<f32>,
+) -> Option<f64> {
+    let n = a.len().min(b.len()).min(30);
+    if n < 6 {
+        return None;
+    }
+    let (mut sx, mut sy, mut sxx, mut syy, mut sxy) = (0f64, 0f64, 0f64, 0f64, 0f64);
+    for (x, y) in a.iter().rev().take(n).zip(b.iter().rev().take(n)) {
+        let (x, y) = (f64::from(*x), f64::from(*y));
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        syy += y * y;
+        sxy += x * y;
+    }
+    let n = n as f64;
+    let vx = sxx / n - (sx / n).powi(2);
+    let vy = syy / n - (sy / n).powi(2);
+    if vx <= 1e-9 || vy <= 1e-9 {
+        return None;
+    }
+    Some(((sxy / n - (sx / n) * (sy / n)) / (vx.sqrt() * vy.sqrt())).clamp(-1., 1.))
+}
+
+/// Evidencia real de la última muestra: picos, correlación, procesos con más
+/// CPU/RAM, estado de red y batería si existe. Nada se estima.
+fn evidencia(
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
+    umbral: u8,
+    red: &EstadisticasRed,
+    s: &crate::sistema::muestreo::Lectura,
+    bateria: Option<&crate::sistema::energia::Bateria>,
+) -> String {
+    let mut lineas = Vec::new();
+    let n = cpu.len().min(ram.len());
+    if n >= 3 {
+        let pico_cpu = cpu.iter().copied().fold(0f32, f32::max);
+        let pico_ram = ram.iter().copied().fold(0f32, f32::max);
+        let coinciden = cpu
+            .iter()
+            .rev()
+            .zip(ram.iter().rev())
+            .filter(|(c, r)| **c >= f32::from(umbral) && **r >= f32::from(umbral))
+            .count();
+        let mut linea = format!(
+            "Evidencia medida ({n} muestras): CPU pico {pico_cpu:.1}% · RAM pico {pico_ram:.1}%"
+        );
+        if let Some(r) = correlacion(cpu, ram) {
+            linea.push_str(&format!(" · correlación CPU-RAM r={r:.2}"));
+        }
+        if coinciden > 0 {
+            linea.push_str(&format!(
+                " · {coinciden} muestra(s) con CPU y RAM sobre el umbral"
+            ));
+        }
+        lineas.push(linea);
+    }
+    let nucleos = s.nucleos.len().max(1) as f32;
+    let propio = std::process::id();
+    let utiles = || {
+        s.procesos
+            .values()
+            .filter(move |p| p.pid.as_u32() > 4 && p.pid.as_u32() != propio)
+    };
+    if s.procesos.is_empty() {
+        lineas.push("Sin muestra de procesos disponible todavía.".into());
+    } else {
+        let top_cpu = utiles().max_by(|a, b| a.cpu.total_cmp(&b.cpu));
+        if let Some(p) = top_cpu.filter(|p| p.cpu > 0.) {
+            lineas.push(format!(
+                "Más CPU: {} (PID {}) {:.1}%",
+                p.nombre.to_string_lossy(),
+                p.pid.as_u32(),
+                p.cpu / nucleos
+            ));
+        }
+        let top_ram = utiles().max_by_key(|p| p.bytes);
+        if let Some(p) = top_ram.filter(|p| p.bytes > 0) {
+            lineas.push(format!(
+                "Más RAM: {} (PID {}) {}",
+                p.nombre.to_string_lossy(),
+                p.pid.as_u32(),
+                formatear_bytes(p.bytes)
+            ));
+        }
+        if top_cpu.is_none() && top_ram.is_none() {
+            lineas.push("Sin procesos de usuario medibles en la muestra.".into());
+        }
+    }
+    let conectadas = red
+        .detalles_interfaces
+        .iter()
+        .filter(|i| i.estado == "Conectado")
+        .count();
+    lineas.push(format!(
+        "Red: {conectadas} interfaz(es) conectada(s) · descarga {} · subida {}",
+        formatear_velocidad_red(red.descarga_bytes_segundo),
+        formatear_velocidad_red(red.subida_bytes_segundo)
+    ));
+    if let Some(b) = bateria {
+        let estado = if b.cargando {
+            "cargando"
+        } else if b.descargando {
+            "descargando"
+        } else if b.conectado {
+            "conectada a corriente"
+        } else {
+            "sin corriente"
+        };
+        let porcentaje = b
+            .porcentaje
+            .map_or_else(|| "porcentaje no disponible".into(), |p| format!("{p}%"));
+        lineas.push(format!(
+            "Batería: {porcentaje} · {estado} · {}",
+            b.detalle_capacidad()
+        ));
+    }
+    lineas.join("\n")
+}
+
 fn interpretar(
     texto: &str,
     cpu: &std::collections::VecDeque<f32>,
     ram: &std::collections::VecDeque<f32>,
     umbral: u8,
     red: &EstadisticasRed,
+    s: &crate::sistema::muestreo::Lectura,
+    bateria: Option<&crate::sistema::energia::Bateria>,
 ) -> (Vec<usize>, String) {
     let normal = texto
         .to_lowercase()
@@ -1484,15 +1629,55 @@ fn interpretar(
     if temas.is_empty() {
         temas.push(5);
     }
+    r.push('\n');
+    r.push_str(&evidencia(cpu, ram, umbral, red, s, bateria));
     (temas, r)
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use crate::sistema::muestreo::{Lectura, Nucleo};
+
+    fn lectura(procesos: Vec<(u32, &str, f32, u64)>) -> Lectura {
+        let mut mapa = std::collections::HashMap::new();
+        for (pid, nombre, cpu, bytes) in procesos {
+            let pid = sysinfo::Pid::from_u32(pid);
+            mapa.insert(
+                pid,
+                crate::sistema::muestreo::Proceso {
+                    pid,
+                    nombre: nombre.into(),
+                    inicio: 0,
+                    cpu,
+                    bytes,
+                    padre: None,
+                    duracion: 60,
+                },
+            );
+        }
+        Lectura {
+            instante: std::time::Instant::now(),
+            procesos: mapa,
+            nucleos: (0..4)
+                .map(|_| Nucleo {
+                    uso: 0.,
+                    frecuencia: 0,
+                })
+                .collect(),
+            marca: "Prueba".into(),
+            total: 16_000_000_000,
+            disponible: 8_000_000_000,
+            usada: 8_000_000_000,
+            porcentaje: 50.,
+            cpu: 10.,
+        }
+    }
+
     #[test]
     fn consultas_rapidas_dirigen_a_su_herramienta() {
         let red = crate::sistema::red::leer(&sysinfo::Networks::new());
+        let s = lectura(vec![(120, "navegador.exe", 200., 400_000_000)]);
         for (texto, tema) in [
             ("Mi PC va lenta", 0),
             ("Falla el Wi-Fi", 2),
@@ -1504,9 +1689,52 @@ mod pruebas {
         ] {
             let cpu = std::collections::VecDeque::from([5.; 5]);
             let ram = std::collections::VecDeque::from([60.; 5]);
-            let (temas, diagnostico) = interpretar(texto, &cpu, &ram, 85, &red);
+            let (temas, diagnostico) = interpretar(texto, &cpu, &ram, 85, &red, &s, None);
             assert_eq!(temas.first(), Some(&tema), "{texto}");
             assert!(!diagnostico.is_empty());
         }
+    }
+
+    #[test]
+    fn evidencia_incluye_procesos_reales_y_correlacion() {
+        let red = crate::sistema::red::leer(&sysinfo::Networks::new());
+        let s = lectura(vec![
+            (120, "navegador.exe", 200., 400_000_000),
+            (121, "editor.exe", 40., 900_000_000),
+        ]);
+        let cpu = std::collections::VecDeque::from([10., 20., 30., 40., 50., 60., 70., 80.]);
+        let ram = std::collections::VecDeque::from([30., 32., 35., 38., 42., 45., 48., 52.]);
+        let (_, r) = interpretar("Mi PC va lenta", &cpu, &ram, 85, &red, &s, None);
+        // 200 % de 4 núcleos = 50 % del total.
+        assert!(r.contains("Más CPU: navegador.exe (PID 120) 50.0%"), "{r}");
+        assert!(r.contains("Más RAM: editor.exe (PID 121)"), "{r}");
+        assert!(r.contains("correlación CPU-RAM r=1.00"), "{r}");
+        assert!(r.contains("CPU pico 80.0%"));
+    }
+
+    #[test]
+    fn correlacion_requiere_muestras_y_variacion() {
+        let a = std::collections::VecDeque::from([10.; 10]);
+        let b = std::collections::VecDeque::from([20.; 10]);
+        assert_eq!(correlacion(&a, &b), None);
+        let corta = std::collections::VecDeque::from([1., 2., 3.]);
+        assert_eq!(correlacion(&corta, &corta), None);
+        let x = std::collections::VecDeque::from([1., 2., 3., 4., 5., 6.]);
+        let y = std::collections::VecDeque::from([6., 5., 4., 3., 2., 1.]);
+        let r = correlacion(&x, &y).unwrap();
+        assert!((r + 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn sin_procesos_lo_indica_honestamente() {
+        let red = crate::sistema::red::leer(&sysinfo::Networks::new());
+        let s = lectura(Vec::new());
+        let cpu = std::collections::VecDeque::from([5.; 5]);
+        let (_, r) = interpretar("RAM alta", &cpu, &cpu, 85, &red, &s, None);
+        assert!(
+            r.contains("Sin muestra de procesos disponible todavía."),
+            "{r}"
+        );
+        assert!(!r.contains("correlación"));
     }
 }

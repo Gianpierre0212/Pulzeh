@@ -256,7 +256,8 @@ impl eframe::App for AplicacionPulzeh {
                         modelos::Vista::Procesos
                             | modelos::Vista::Centro
                             | modelos::Vista::Dashboard
-                    ) || matches!(self.centro.asistente.herramienta, Some(0 | 1)),
+                    ) || matches!(self.centro.asistente.herramienta, Some(0 | 1))
+                        || self.centro.asistente.refrescar.is_some(),
                     tcp: matches!(
                         self.vista_actual,
                         modelos::Vista::Procesos | modelos::Vista::Dashboard

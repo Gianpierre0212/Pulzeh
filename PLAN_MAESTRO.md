@@ -86,8 +86,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Nuevo `sistema/inicio.rs`: inventario de solo lectura de aplicaciones de inicio desde claves `Run` (usuario, equipo y 32 bits) y carpetas Startup del menú Inicio, con límite de 256 entradas y lectura asíncrona en la cola de trabajos.
 - [x] Tarjeta "Aplicaciones de inicio" en Herramientas con nombre, ámbito, origen y comando; botón para administrarlas en Configuración de Windows (`ms-settings:startupapps`) y volver a leer. PULZEH no modifica entradas del registro ni archivos de inicio. Pruebas: 29 superadas, 1 ignorada.
 
-## FASE 10 — Asistente inteligente y diagnóstico general ⏳
-- [ ] Respuestas con evidencia de procesos y correlaciones medidas.
+## FASE 10 — Asistente inteligente y diagnóstico general ✅
+- [x] Cada respuesta del asistente adjunta evidencia real de la muestra: picos de CPU/RAM, correlación de Pearson entre ambos solo con ≥ 6 muestras y variación, coincidencias sobre el umbral, proceso con más CPU (normalizado por núcleos lógicos) y con más RAM, estado de red y batería con su salud cuando existe. Sin datos suficientes se indica explícitamente en lugar de estimar.
+- [x] En Inicio, si la consulta se hace sin muestra de procesos, se solicita una muestra con procesos y la respuesta se completa automáticamente al llegar (caduca a los 10 s). Pruebas de evidencia, correlación y ausencia honesta de datos añadidas: 32 superadas, 1 ignorada.
 
 ## FASE 11 — Rediseño integral de interfaz ⏳
 - [ ] Navegación agrupada, estados consistentes, modo claro/oscuro completos.

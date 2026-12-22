@@ -21,6 +21,7 @@ pub struct Asistente {
     pub actual: Option<Revision>,
     pub anterior: Option<Revision>,
     pub consulta: String,
+    pub historial: std::collections::VecDeque<(String, Vec<usize>, String)>,
     pub herramienta: Option<usize>,
     pub planes: Vec<(String, String)>,
     pub activo: String,

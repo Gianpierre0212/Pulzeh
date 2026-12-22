@@ -1,0 +1,134 @@
+//! Windows se consulta en un único hilo. La interfaz solo lee muestras terminadas.
+use super::{cpu, memoria, red};
+use std::{collections::HashMap, ffi::OsString, sync::mpsc, time::Instant};
+use sysinfo::{Components, Disks, Networks, Pid, ProcessesToUpdate, System};
+
+pub struct Proceso {
+    pub pid: Pid,
+    pub nombre: OsString,
+    pub inicio: u64,
+    pub cpu: f32,
+    pub bytes: u64,
+    pub padre: Option<Pid>,
+    pub duracion: u64,
+}
+pub struct Nucleo {
+    pub uso: f32,
+    pub frecuencia: u64,
+}
+
+pub struct Lectura {
+    pub instante: Instant,
+    pub procesos: HashMap<Pid, Proceso>,
+    pub nucleos: Vec<Nucleo>,
+    pub marca: String,
+    pub total: u64,
+    pub disponible: u64,
+    pub usada: u64,
+    pub porcentaje: f32,
+    pub cpu: f32,
+}
+impl Lectura {
+    pub fn tomar(s: &System) -> Self {
+        let (usada, total, porcentaje) = memoria::leer(s);
+        Self {
+            instante: Instant::now(),
+            procesos: s
+                .processes()
+                .iter()
+                .map(|(&pid, p)| {
+                    (
+                        pid,
+                        Proceso {
+                            pid,
+                            nombre: p.name().to_owned(),
+                            inicio: p.start_time(),
+                            cpu: p.cpu_usage(),
+                            bytes: p.memory(),
+                            padre: p.parent(),
+                            duracion: p.run_time(),
+                        },
+                    )
+                })
+                .collect(),
+            marca: s
+                .cpus()
+                .first()
+                .map_or_else(String::new, |c| c.brand().trim().to_owned()),
+            nucleos: s
+                .cpus()
+                .iter()
+                .map(|c| Nucleo {
+                    uso: c.cpu_usage(),
+                    frecuencia: c.frequency(),
+                })
+                .collect(),
+            total,
+            disponible: s.available_memory(),
+            usada,
+            porcentaje,
+            cpu: s.global_cpu_usage(),
+        }
+    }
+}
+
+pub struct Pedido {
+    pub hardware: bool,
+    pub disco: bool,
+}
+pub struct Muestra {
+    pub datos: Lectura,
+    pub red: red::EstadisticasRed,
+    pub hora: Instant,
+    pub discos: Option<Disks>,
+    pub sensores: Option<Components>,
+}
+pub struct Monitor {
+    pub pedir: mpsc::SyncSender<Pedido>,
+    pub recibir: mpsc::Receiver<Muestra>,
+}
+impl Monitor {
+    pub fn iniciar(ctx: eframe::egui::Context, mut sistema: System, mut redes: Networks) -> Self {
+        // Capacidad acotada para no acumular trabajo al minimizar o suspender el equipo.
+        let (pedir, cola) = mpsc::sync_channel::<Pedido>(1);
+        let (enviar, recibir) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            while let Ok(pedido) = cola.recv() {
+                let discos = pedido.disco.then(Disks::new_with_refreshed_list);
+                let sensores = pedido.hardware.then(Components::new_with_refreshed_list);
+                if pedido.hardware {
+                    sistema.refresh_cpu_frequency();
+                }
+                sistema.refresh_processes_specifics(
+                    ProcessesToUpdate::All,
+                    true,
+                    sysinfo::ProcessRefreshKind::nothing()
+                        .with_cpu()
+                        .with_memory(),
+                );
+                cpu::actualizar(&mut sistema);
+                memoria::actualizar(&mut sistema);
+                red::actualizar(&mut redes);
+                let hora = Instant::now();
+                let mut red = red::leer(&redes);
+                red::enriquecer_desde_windows(&mut red);
+                red::aplicar_resumen_fisico(&mut red);
+                red.conexiones_tcp = red::leer_conexiones_por_aplicacion(&sistema);
+                if enviar
+                    .send(Muestra {
+                        datos: Lectura::tomar(&sistema),
+                        red,
+                        hora,
+                        discos,
+                        sensores,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        });
+        Self { pedir, recibir }
+    }
+}

@@ -122,8 +122,6 @@ pub struct Tareas {
     pub hora: Option<Instant>,
     pub objetivo: Option<(u32, u64)>,
     pub memoria: String,
-    pub temas: Vec<usize>,
-    pub respuesta: String,
 }
 
 fn ejecutar<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {

@@ -1,5 +1,6 @@
 #[derive(Default)]
 pub struct Centro {
+    pub tabla: TablaProcesos,
     pub asistente: crate::sistema::asistente::Asistente,
     pub prioridad: Option<crate::sistema::rendimiento::Prioridad>,
     pub ajuste: String,
@@ -78,4 +79,56 @@ pub enum Vista {
     Hardware,
     Procesos,
     Centro,
+}
+
+type ClaveProceso = (sysinfo::Pid, u64);
+
+#[derive(Default)]
+pub struct TablaProcesos {
+    pub fija: bool,
+    pub sobre_filas: bool,
+    pub filas: Vec<ClaveProceso>,
+    pub criterio: (usize, bool, bool),
+    pub busqueda: String,
+    pub muestra: Option<std::time::Instant>,
+    pub ultimo_orden: Option<std::time::Instant>,
+    pub tcp: std::collections::HashMap<u32, usize>,
+}
+
+// Los procesos recién iniciados se agregan al final aunque reutilicen otro PID.
+pub fn orden_estable(
+    previas: &[ClaveProceso],
+    actuales: Vec<ClaveProceso>,
+    reordenar: bool,
+) -> Vec<ClaveProceso> {
+    if reordenar {
+        return actuales;
+    }
+    let mut pendientes: std::collections::HashSet<_> = actuales.iter().copied().collect();
+    let mut filas: Vec<_> = previas
+        .iter()
+        .copied()
+        .filter(|c| pendientes.remove(c))
+        .collect();
+    filas.extend(actuales.into_iter().filter(|c| pendientes.contains(c)));
+    filas
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn estabiliza_altas_bajas_y_pid_reutilizado() {
+        let a = (sysinfo::Pid::from_u32(12), 1);
+        let b = (sysinfo::Pid::from_u32(13), 1);
+        let c = (sysinfo::Pid::from_u32(14), 1);
+        let nuevo = (a.0, 2);
+        let anteriores = [a, b, c];
+        let lote = vec![c, nuevo, b];
+        assert_eq!(
+            orden_estable(&anteriores, lote.clone(), false),
+            [b, c, nuevo]
+        );
+        assert_eq!(orden_estable(&anteriores, lote, true), [c, nuevo, b]);
+    }
 }

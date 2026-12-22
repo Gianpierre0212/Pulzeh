@@ -7,3 +7,5 @@ pub mod rendimiento;
 pub mod asistente;
 
 pub mod mantenimiento;
+
+pub mod muestreo;

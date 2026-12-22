@@ -43,7 +43,7 @@ pub fn mostrar(
     version_sistema: &str,
     estadisticas_red: &EstadisticasRed,
     vista_actual: Vista,
-    sistema: &sysinfo::System,
+    sistema: &crate::sistema::muestreo::Lectura,
     discos: &sysinfo::Disks,
     componentes: &sysinfo::Components,
     filtro_procesos: &mut String,
@@ -841,7 +841,7 @@ fn tarjeta_grafico(
 #[allow(clippy::too_many_arguments)]
 fn mostrar_hardware(
     ui: &mut egui::Ui,
-    sistema: &sysinfo::System,
+    sistema: &crate::sistema::muestreo::Lectura,
     nombre_sistema: &str,
     version_sistema: &str,
     memoria_usada_gb: f32,
@@ -853,16 +853,16 @@ fn mostrar_hardware(
     mostrar_cabecera(ui, "Hardware", "Información detectada del equipo", None);
     ui.add_space(ESPACIADO_SECCION);
 
-    let modelo_cpu = sistema
-        .cpus()
-        .first()
-        .map(|cpu| cpu.brand().trim())
-        .filter(|marca| !marca.is_empty())
-        .unwrap_or("No disponible");
-    let nucleos_logicos = sistema.cpus().len();
-    let nucleos_fisicos = sysinfo::System::physical_core_count()
-        .map(|cantidad| cantidad.to_string())
-        .unwrap_or_else(|| "No disponible".to_string());
+    let modelo_cpu = if sistema.marca.is_empty() {
+        "No disponible"
+    } else {
+        &sistema.marca
+    };
+    let nucleos_logicos = sistema.nucleos.len();
+    static FISICOS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let nucleos_fisicos = FISICOS.get_or_init(|| {
+        sysinfo::System::physical_core_count().map_or_else(|| "—".into(), |v| v.to_string())
+    });
 
     ui.columns(2, |columnas| {
         tarjeta_detalle(
@@ -915,13 +915,13 @@ fn mostrar_hardware(
 
     tarjeta(ui, |ui| {
         let n = if ui.available_width() > 860. { 4 } else { 3 };
-        for (fila, grupo) in sistema.cpus().chunks(n).enumerate() {
+        for (fila, grupo) in sistema.nucleos.chunks(n).enumerate() {
             ui.columns(n, |columnas| {
                 for (i, cpu) in grupo.iter().enumerate() {
                     let indice = fila * n + i;
                     columnas[i].vertical(|ui| {
-                        let frecuencia = if cpu.frequency() > 0 {
-                            format!("{} MHz", cpu.frequency())
+                        let frecuencia = if cpu.frecuencia > 0 {
+                            format!("{} MHz", cpu.frecuencia)
                         } else {
                             "Sin frecuencia".to_string()
                         };
@@ -932,7 +932,7 @@ fn mostrar_hardware(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     ui.label(
-                                        titular(format!("{:.1}%", cpu.cpu_usage()), 15.)
+                                        titular(format!("{:.1}%", cpu.uso), 15.)
                                             .color(super::estilos::color_acento()),
                                     );
                                 },
@@ -947,7 +947,7 @@ fn mostrar_hardware(
 
                         super::componentes::barra_progreso(
                             ui,
-                            cpu.cpu_usage() / 100.0,
+                            cpu.uso / 100.0,
                             super::estilos::color_acento(),
                         );
                     });
@@ -1048,7 +1048,7 @@ fn tarjeta_detalle(
 
 fn mostrar_pantalla_procesos(
     ui: &mut egui::Ui,
-    sistema: &sysinfo::System,
+    sistema: &crate::sistema::muestreo::Lectura,
     filtro: &mut String,
     centro: &mut crate::modelos::Centro,
     red: &EstadisticasRed,
@@ -1062,12 +1062,10 @@ fn mostrar_pantalla_procesos(
     ui.add_space(ESPACIADO_SECCION);
 
     ui.columns(3, |cols| {
-        let n = sistema.cpus().len().max(1) as f32;
-        let procesos = sistema.processes();
-        let a = procesos
-            .values()
-            .max_by(|a, b| a.cpu_usage().total_cmp(&b.cpu_usage()));
-        let b = procesos.values().max_by_key(|p| p.memory());
+        let n = sistema.nucleos.len().max(1) as f32;
+        let procesos = &sistema.procesos;
+        let a = procesos.values().max_by(|a, b| a.cpu.total_cmp(&b.cpu));
+        let b = procesos.values().max_by_key(|p| p.bytes);
         for (col, p, etiqueta, color) in [
             (0, a, "MAYOR USO DE CPU", super::estilos::color_acento()),
             (1, b, "MAYOR USO DE RAM", super::estilos::color_memoria()),
@@ -1077,11 +1075,11 @@ fn mostrar_pantalla_procesos(
                     &mut cols[col],
                     etiqueta,
                     &if col == 0 {
-                        format!("{:.1}%", p.cpu_usage() / n)
+                        format!("{:.1}%", p.cpu / n)
                     } else {
-                        formatear_bytes(p.memory())
+                        formatear_bytes(p.bytes)
                     },
-                    &p.name().to_string_lossy(),
+                    &p.nombre.to_string_lossy(),
                     color,
                 );
             }
@@ -1095,28 +1093,36 @@ fn mostrar_pantalla_procesos(
         );
     });
     ui.add_space(10.);
-    let mut tcp = std::collections::HashMap::<u32, usize>::new();
-    for conexion in &red.conexiones_tcp {
-        *tcp.entry(conexion.pid).or_default() += 1;
+    let tabla = &mut centro.tabla;
+    if tabla.muestra != Some(sistema.instante) {
+        tabla.tcp.clear();
+        for conexion in &red.conexiones_tcp {
+            *tabla.tcp.entry(conexion.pid).or_default() += 1;
+        }
     }
+    let tcp = &tabla.tcp;
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_sized(
-                    [260., 32.],
+                    [203., 32.],
                     egui::TextEdit::singleline(filtro).hint_text("Buscar nombre o PID"),
                 )
                 .changed()
             {
                 centro.pagina = 0;
             }
-            if ui
-                .checkbox(&mut centro.solo_red, "Con conexiones TCP")
-                .changed()
-            {
+            if ui.checkbox(&mut centro.solo_red, "Solo TCP").changed() {
                 centro.pagina = 0;
             }
+            ui.checkbox(&mut tabla.fija, "Fijar orden")
+                .on_hover_text("Mantén las posiciones mientras cambian los valores");
+            if ui.button("Reordenar").clicked() {
+                tabla.ultimo_orden = None;
+            }
             if ui.button("Restablecer").clicked() {
+                tabla.fija = false;
+                tabla.ultimo_orden = None;
                 filtro.clear();
                 centro.solo_red = false;
                 centro.pagina = 0;
@@ -1125,40 +1131,66 @@ fn mostrar_pantalla_procesos(
             }
         });
     });
-    let cantidad_cpu_logica = sistema.cpus().len().max(1) as f32;
-    let filtro_normalizado = filtro.trim().to_lowercase();
-    let mut procesos: Vec<_> = sistema
-        .processes()
-        .iter()
-        .filter(|(pid, proceso)| {
-            if centro.solo_red && !tcp.contains_key(&pid.as_u32()) {
-                return false;
+    let cantidad_cpu_logica = sistema.nucleos.len().max(1) as f32;
+    let criterio = (centro.orden, centro.inverso, centro.solo_red);
+    let reordenar = tabla.criterio != criterio
+        || tabla.busqueda != *filtro
+        || tabla.ultimo_orden.is_none()
+        || (!tabla.fija
+            && !tabla.sobre_filas
+            && tabla
+                .ultimo_orden
+                .is_some_and(|t| t.elapsed().as_secs() >= 5));
+    if reordenar || tabla.muestra != Some(sistema.instante) {
+        let filtro_normalizado = filtro.trim().to_lowercase();
+        let mut procesos: Vec<_> = sistema
+            .procesos
+            .iter()
+            .filter(|(pid, proceso)| {
+                if centro.solo_red && !tcp.contains_key(&pid.as_u32()) {
+                    return false;
+                }
+                filtro_normalizado.is_empty()
+                    || pid.to_string() == filtro_normalizado
+                    || proceso
+                        .nombre
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .contains(&filtro_normalizado)
+            })
+            .collect();
+        if reordenar {
+            procesos.sort_unstable_by(|(pa, a), (pb, b)| {
+                match centro.orden {
+                    1 => b.bytes.cmp(&a.bytes),
+                    2 => a.nombre.cmp(&b.nombre),
+                    3 => pa.cmp(pb),
+                    4 => tcp.get(&pb.as_u32()).cmp(&tcp.get(&pa.as_u32())),
+                    _ => (b.cpu / cantidad_cpu_logica)
+                        .total_cmp(&(a.cpu / cantidad_cpu_logica))
+                        .then_with(|| a.nombre.cmp(&b.nombre)),
+                }
+                .then_with(|| pa.cmp(pb))
+            });
+            if centro.inverso {
+                procesos.reverse();
             }
-            filtro_normalizado.is_empty()
-                || pid.to_string() == filtro_normalizado
-                || proceso
-                    .name()
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .contains(&filtro_normalizado)
-        })
-        .collect();
-    procesos.sort_by(|(pa, a), (pb, b)| {
-        match centro.orden {
-            1 => b.memory().cmp(&a.memory()),
-            2 => a.name().cmp(b.name()),
-            3 => pa.cmp(pb),
-            4 => tcp.get(&pb.as_u32()).cmp(&tcp.get(&pa.as_u32())),
-            _ => (b.cpu_usage() / cantidad_cpu_logica)
-                .total_cmp(&(a.cpu_usage() / cantidad_cpu_logica))
-                .then_with(|| a.name().cmp(b.name())),
         }
-        .then_with(|| pa.cmp(pb))
-    });
-    if centro.inverso {
-        procesos.reverse();
+        let claves = procesos
+            .into_iter()
+            .map(|(pid, p)| (*pid, p.inicio))
+            .collect();
+        if reordenar {
+            tabla.ultimo_orden = Some(std::time::Instant::now());
+        }
+        tabla.filas = crate::modelos::orden_estable(&tabla.filas, claves, reordenar);
+        tabla.criterio = criterio;
+        tabla.busqueda.clone_from(filtro);
+        tabla.muestra = Some(sistema.instante);
     }
-    let cantidad_procesos = procesos.len();
+    tabla.sobre_filas = false;
+    let cantidad_procesos = tabla.filas.len();
+    let procesos = &tabla.filas;
 
     if let Some(activa) = &centro.prioridad {
         let mut restaurada = false;
@@ -1199,16 +1231,17 @@ fn mostrar_pantalla_procesos(
                 }
             });
             if let Some(p) = sistema
-                .process(sysinfo::Pid::from_u32(pid))
-                .filter(|p| p.start_time() == inicio)
+                .procesos
+                .get(&sysinfo::Pid::from_u32(pid))
+                .filter(|p| p.inicio == inicio)
             {
-                ui.heading(p.name().to_string_lossy());
+                ui.heading(p.nombre.to_string_lossy());
                 ui.label(format!(
                     "CPU {:.1}%   ·   RAM {}   ·   Activo {} min   ·   PID padre {}",
-                    p.cpu_usage() / cantidad_cpu_logica,
-                    formatear_bytes(p.memory()),
-                    p.run_time() / 60,
-                    p.parent().map_or_else(|| "—".into(), |v| v.to_string())
+                    p.cpu / cantidad_cpu_logica,
+                    formatear_bytes(p.bytes),
+                    p.duracion / 60,
+                    p.padre.map_or_else(|| "—".into(), |v| v.to_string())
                 ));
                 ui.collapsing(
                     format!("Conexiones TCP ({})", tcp.get(&pid).copied().unwrap_or(0)),
@@ -1229,7 +1262,7 @@ fn mostrar_pantalla_procesos(
                         match crate::sistema::rendimiento::Prioridad::reducir(
                             pid,
                             inicio,
-                            p.name().to_string_lossy().into_owned(),
+                            p.nombre.to_string_lossy().into_owned(),
                         ) {
                             Ok(v) => {
                                 centro.prioridad = Some(v);
@@ -1248,6 +1281,11 @@ fn mostrar_pantalla_procesos(
     centro.pagina = centro.pagina.min(paginas - 1);
     ui.horizontal_wrapped(|ui| {
         ui.strong(format!("{cantidad_procesos} procesos"));
+        ui.weak(if tabla.fija {
+            "Orden fijo"
+        } else {
+            "Orden cada 5 s · se fija al apuntar"
+        });
         if ui
             .add_enabled(centro.pagina > 0, egui::Button::new("Anterior"))
             .clicked()
@@ -1322,17 +1360,21 @@ fn mostrar_pantalla_procesos(
                 centro.pagina = 0;
             }
         }
-        let total = sistema.total_memory().max(1) as f32;
+        let total = sistema.total.max(1) as f32;
         ui.spacing_mut().item_spacing.y = 3.;
-        for (i, (pid, p)) in procesos
-            .into_iter()
+        for (i, (pid, inicio)) in procesos
+            .iter()
             .skip(centro.pagina * 20)
             .take(20)
             .enumerate()
         {
-            let clave = (pid.as_u32(), p.start_time());
+            let Some(p) = sistema.procesos.get(pid).filter(|p| p.inicio == *inicio) else {
+                continue;
+            };
+            let clave = (pid.as_u32(), p.inicio);
             let (r, _) = ui.allocate_exact_size(egui::vec2(ancho, 38.), egui::Sense::hover());
             let res = ui.interact(r, ui.id().with(clave), egui::Sense::click());
+            tabla.sobre_filas |= res.hovered() || res.is_pointer_button_down_on();
             let activo = centro.seleccionado == Some(clave);
             let pintor = ui.painter_at(r);
             let fondo = if activo {
@@ -1345,13 +1387,13 @@ fn mostrar_pantalla_procesos(
                 color_superficie()
             };
             pintor.rect_filled(r, 8, fondo);
-            let cpu = p.cpu_usage() / cantidad_cpu_logica;
-            let nombre = p.name().to_string_lossy();
+            let cpu = p.cpu / cantidad_cpu_logica;
+            let nombre = p.nombre.to_string_lossy();
             for (j, (texto, color)) in [
                 (nombre.to_string(), color_texto()),
                 (pid.to_string(), color_secundario()),
                 (format!("{cpu:.1}%"), color_acento()),
-                (formatear_bytes(p.memory()), color_memoria()),
+                (formatear_bytes(p.bytes), color_memoria()),
                 (
                     tcp.get(&clave.0).copied().unwrap_or(0).to_string(),
                     color_texto(),
@@ -1368,7 +1410,7 @@ fn mostrar_pantalla_procesos(
                 );
                 let medidor = match j {
                     2 => Some(cpu / 100.),
-                    3 => Some(p.memory() as f32 / total),
+                    3 => Some(p.bytes as f32 / total),
                     _ => None,
                 };
                 if let Some(v) = medidor {
@@ -1714,7 +1756,7 @@ fn diagnostico(
     c: &mut crate::modelos::Centro,
     cpu: &[f32],
     ram: &[f32],
-    sistema: &sysinfo::System,
+    sistema: &crate::sistema::muestreo::Lectura,
 ) {
     mostrar_cabecera(
         ui,
@@ -1755,13 +1797,16 @@ fn diagnostico(
         ui.horizontal_wrapped(|ui| {
             mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_acento());
             ui.label(titular("Consumo y alertas", 19.));
-            if let Some(p) = sistema.process(sysinfo::Pid::from_u32(std::process::id())) {
+            if let Some(p) = sistema
+                .procesos
+                .get(&sysinfo::Pid::from_u32(std::process::id()))
+            {
                 ui.colored_label(
                     super::estilos::color_memoria(),
                     format!(
                         "PULZEH   {} de RAM  ·  {:.1}% CPU",
-                        formatear_bytes(p.memory()),
-                        p.cpu_usage() / sistema.cpus().len().max(1) as f32
+                        formatear_bytes(p.bytes),
+                        p.cpu / sistema.nucleos.len().max(1) as f32
                     ),
                 );
             }
@@ -1809,22 +1854,22 @@ fn diagnostico(
             ui.label(&c.mensaje);
         });
         ui.separator();
-        if let Some(p) = sistema.processes().values().max_by_key(|p| p.memory()) {
+        if let Some(p) = sistema.procesos.values().max_by_key(|p| p.bytes) {
             ui.label(format!(
                 "Mayor uso de RAM · {} · {}",
-                p.name().to_string_lossy(),
-                formatear_bytes(p.memory())
+                p.nombre.to_string_lossy(),
+                formatear_bytes(p.bytes)
             ));
         }
         if let Some(p) = sistema
-            .processes()
+            .procesos
             .values()
-            .max_by(|a, b| a.cpu_usage().total_cmp(&b.cpu_usage()))
+            .max_by(|a, b| a.cpu.total_cmp(&b.cpu))
         {
             ui.label(format!(
                 "Mayor uso de CPU · {} · {:.1}%",
-                p.name().to_string_lossy(),
-                p.cpu_usage() / sistema.cpus().len().max(1) as f32
+                p.nombre.to_string_lossy(),
+                p.cpu / sistema.nucleos.len().max(1) as f32
             ));
         }
     });

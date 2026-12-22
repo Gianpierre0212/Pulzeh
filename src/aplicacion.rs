@@ -2,12 +2,17 @@ use eframe::egui;
 use std::time::Instant;
 use sysinfo::{Components, Disks, Networks, ProcessesToUpdate, System};
 
+use crate::sistema::muestreo::{Lectura, Monitor, Pedido};
 use crate::{interfaz, modelos, sistema};
 
 pub struct AplicacionPulzeh {
     logo_pulzeh: egui::TextureHandle,
-    sistema: System,
-    redes: Networks,
+    sistema: Lectura,
+    monitor: Monitor,
+    pendiente: bool,
+    actualizar_disco: bool,
+    nombre_sistema: String,
+    version_sistema: String,
     estadisticas_red: sistema::red::EstadisticasRed,
     centro: modelos::Centro,
     motor: std::sync::mpsc::Receiver<Option<f32>>,
@@ -24,9 +29,6 @@ pub struct AplicacionPulzeh {
 
     // Guarda los últimos porcentajes de memoria RAM.
     historial_memoria: Vec<f32>,
-
-    // Guarda el último porcentaje de memoria calculado.
-    porcentaje_memoria_actual: f32,
 
     // Guarda la última medición instantánea de CPU.
     uso_cpu_actual: f32,
@@ -73,9 +75,12 @@ impl AplicacionPulzeh {
             motor: sistema::rendimiento::vigilar_gpu(),
             gpu: None,
             logo_pulzeh,
-            sistema,
-
-            redes,
+            sistema: Lectura::tomar(&sistema),
+            monitor: Monitor::iniciar(contexto.clone(), sistema, redes),
+            nombre_sistema: System::name().unwrap_or_default(),
+            version_sistema: System::os_version().unwrap_or_default(),
+            pendiente: false,
+            actualizar_disco: false,
             estadisticas_red,
             // Indica la pantalla que está actualmente activa.
             vista_actual: modelos::Vista::Inicio,
@@ -85,7 +90,7 @@ impl AplicacionPulzeh {
             filtro_procesos: String::new(),
             historial_cpu: Vec::new(),
             historial_memoria: Vec::new(),
-            porcentaje_memoria_actual: 0.0,
+
             uso_cpu_actual: 0.0,
             ultima_actualizacion: Instant::now(),
         }
@@ -116,7 +121,7 @@ impl eframe::App for AplicacionPulzeh {
             || (self.vista_actual == modelos::Vista::Inicio
                 && self.centro.asistente.herramienta == Some(6));
         if self.centro.asistente.tareas.actualizar(termico) {
-            self.discos.refresh(true);
+            self.actualizar_disco = true;
             self.centro.asistente.temporales = None;
             self.centro.asistente.analizar();
         }
@@ -127,38 +132,18 @@ impl eframe::App for AplicacionPulzeh {
         if self.centro.asistente.pendiente.is_some() || self.centro.asistente.escaneo.is_some() {
             contexto.request_repaint_after(std::time::Duration::from_millis(150));
         }
-        if termico && self.ultima_actualizacion_hardware.elapsed().as_secs() >= intervalo {
-            self.sistema.refresh_cpu_frequency();
-            self.discos.refresh(true);
-            self.componentes.refresh(true);
-            self.ultima_actualizacion_hardware = Instant::now();
-        }
-
-        // El reloj de medición es independiente de los movimientos del puntero.
-        if self.ultima_actualizacion.elapsed().as_secs() >= intervalo {
-            if self.vista_actual != modelos::Vista::Hardware {
-                self.sistema.refresh_processes_specifics(
-                    ProcessesToUpdate::All,
-                    true,
-                    sysinfo::ProcessRefreshKind::nothing()
-                        .with_cpu()
-                        .with_memory(),
-                );
+        if let Ok(muestra) = self.monitor.recibir.try_recv() {
+            self.pendiente = false;
+            if let Some(d) = muestra.discos {
+                self.discos = d;
             }
-            let uso_cpu = sistema::cpu::actualizar(&mut self.sistema);
-            sistema::memoria::actualizar(&mut self.sistema);
-            sistema::red::actualizar(&mut self.redes);
-            let mut lectura_red = sistema::red::leer(&self.redes);
-            sistema::red::enriquecer_desde_windows(&mut lectura_red);
-            sistema::red::aplicar_resumen_fisico(&mut lectura_red);
-            if matches!(
-                self.vista_actual,
-                modelos::Vista::Dashboard | modelos::Vista::Procesos
-            ) {
-                lectura_red.conexiones_tcp =
-                    sistema::red::leer_conexiones_por_aplicacion(&self.sistema);
+            if let Some(c) = muestra.sensores {
+                self.componentes = c;
             }
-            let ahora = Instant::now();
+            self.sistema = muestra.datos;
+            let uso_cpu = self.sistema.cpu;
+            let lectura_red = muestra.red;
+            let ahora = muestra.hora;
             let tiempo_transcurrido = ahora
                 .duration_since(self.ultima_actualizacion)
                 .as_secs_f64();
@@ -191,8 +176,7 @@ impl eframe::App for AplicacionPulzeh {
                 ..lectura_red
             };
 
-            let (_, _, porcentaje_memoria) = sistema::memoria::leer(&self.sistema);
-            self.porcentaje_memoria_actual = porcentaje_memoria;
+            let porcentaje_memoria = self.sistema.porcentaje;
 
             // Guardamos el porcentaje de memoria en el historial.
             self.historial_memoria.push(porcentaje_memoria);
@@ -204,14 +188,6 @@ impl eframe::App for AplicacionPulzeh {
 
             self.uso_cpu_actual = uso_cpu;
             self.centro.registrar(uso_cpu, porcentaje_memoria);
-            if self
-                .centro
-                .asistente
-                .actual
-                .is_some_and(|r| r.cantidad == 4)
-            {
-                self.discos.refresh(true);
-            }
             self.centro
                 .asistente
                 .medir(uso_cpu, porcentaje_memoria, &self.discos);
@@ -228,6 +204,29 @@ impl eframe::App for AplicacionPulzeh {
             self.ultima_actualizacion = ahora;
         }
 
+        if !self.pendiente && self.ultima_actualizacion.elapsed().as_secs() >= intervalo {
+            let hardware = termico && self.ultima_actualizacion_hardware.elapsed().as_secs() >= 3;
+            let disco = hardware
+                || self.actualizar_disco
+                || self
+                    .centro
+                    .asistente
+                    .actual
+                    .is_some_and(|r| r.cantidad == 4);
+
+            if self
+                .monitor
+                .pedir
+                .try_send(Pedido { hardware, disco })
+                .is_ok()
+            {
+                self.pendiente = true;
+                if hardware {
+                    self.ultima_actualizacion_hardware = Instant::now();
+                }
+                self.actualizar_disco = false;
+            }
+        }
         // Calculamos el promedio usando las mediciones guardadas.
         let suma_cpu: f32 = self.historial_cpu.iter().sum();
         let promedio_cpu = if self.historial_cpu.is_empty() {
@@ -236,16 +235,16 @@ impl eframe::App for AplicacionPulzeh {
             suma_cpu / self.historial_cpu.len() as f32
         };
 
-        let (memoria_usada, memoria_total, porcentaje_memoria) =
-            sistema::memoria::leer(&self.sistema);
+        let (memoria_usada, memoria_total, porcentaje_memoria) = (
+            self.sistema.usada,
+            self.sistema.total,
+            self.sistema.porcentaje,
+        );
 
         // sysinfo entrega la memoria en bytes.
         // Convertimos los valores a gigabytes para mostrarlos correctamente.
         let memoria_total_gb = memoria_total as f32 / 1_000_000_000.0;
         let memoria_usada_gb = memoria_usada as f32 / 1_000_000_000.0;
-
-        let nombre_sistema = System::name().unwrap_or_else(|| "No disponible".to_string());
-        let version_sistema = System::os_version().unwrap_or_else(|| "No disponible".to_string());
 
         let estado_cpu = if self.historial_cpu.is_empty() {
             "Esperando"
@@ -270,8 +269,8 @@ impl eframe::App for AplicacionPulzeh {
             estado_general,
             &self.historial_cpu,
             &self.historial_memoria,
-            &nombre_sistema,
-            &version_sistema,
+            &self.nombre_sistema,
+            &self.version_sistema,
             &self.estadisticas_red,
             self.vista_actual,
             &self.sistema,
@@ -280,15 +279,6 @@ impl eframe::App for AplicacionPulzeh {
             &mut self.filtro_procesos,
             &mut self.centro,
         ) {
-            if self.vista_actual != nueva_vista
-                && matches!(
-                    nueva_vista,
-                    modelos::Vista::Procesos | modelos::Vista::Dashboard
-                )
-            {
-                self.estadisticas_red.conexiones_tcp =
-                    sistema::red::leer_conexiones_por_aplicacion(&self.sistema);
-            }
             if nueva_vista == modelos::Vista::Hardware {
                 self.ultima_actualizacion_hardware =
                     Instant::now() - std::time::Duration::from_secs(4);
@@ -297,6 +287,9 @@ impl eframe::App for AplicacionPulzeh {
             contexto.request_repaint();
         }
 
+        if self.pendiente {
+            return;
+        }
         contexto.request_repaint_after(
             std::time::Duration::from_secs(intervalo)
                 .saturating_sub(self.ultima_actualizacion.elapsed()),

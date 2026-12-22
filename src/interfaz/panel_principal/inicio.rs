@@ -288,7 +288,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
 pub(super) fn inicio(
     ui: &mut Ui,
     c: &mut Centro,
-    s: &sysinfo::System,
+    s: &crate::sistema::muestreo::Lectura,
     red: &EstadisticasRed,
     cpu: &[f32],
     ram: &[f32],
@@ -417,39 +417,9 @@ pub(super) fn inicio(
         "Resumen",
         "Temperatura",
     ];
-    tarjeta(ui, |ui| {
-        ui.horizontal(|ui| {
-            mostrar_icono(ui, Icono::Procesos, 23., color_acento());
-            ui.label(titular("Asistente del equipo", 19.));
-            ui.colored_label(color_secundario(), "Análisis local");
-        });
-        ui.horizontal(|ui| {
-            let r = ui.add_sized(
-                [ui.available_width() - 149., 38.],
-                egui::TextEdit::singleline(&mut a.consulta)
-                    .hint_text("¿Qué pasa con tu equipo? Prueba «Mi PC va lenta»"),
-            );
-            if accion(ui, "Consultar")
-                || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-            {
-                (a.tareas.temas, a.tareas.respuesta) =
-                    interpretar(&a.consulta, cpu, ram, c.limite, red);
-            }
-        });
-        if !a.tareas.respuesta.is_empty() {
-            ui.label(&a.tareas.respuesta);
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (i, t) in temas.iter().enumerate() {
-                if ui
-                    .selectable_label(a.tareas.temas.contains(&i), *t)
-                    .clicked()
-                {
-                    abrir_panel = Some(i);
-                }
-            }
-        });
-    });
+    if let Some(tema) = asistente(ui, a, cpu, ram, c.limite, red) {
+        abrir_panel = Some(tema);
+    }
     if let Some(id) = abrir_panel {
         a.herramienta = Some(id);
         c.mensaje.clear();
@@ -521,7 +491,7 @@ pub(super) fn inicio(
 fn contenido_herramienta(
     ui: &mut Ui,
     c: &mut Centro,
-    s: &sysinfo::System,
+    s: &crate::sistema::muestreo::Lectura,
     red: &EstadisticasRed,
     cpu: &[f32],
     ram: &[f32],
@@ -538,10 +508,7 @@ fn contenido_herramienta(
             let uso = ram.last().copied().unwrap_or_default();
             ui.horizontal(|ui| {
                 ui.label(titular(format!("{uso:.1}% en uso"), 20.).color(color));
-                ui.label(format!(
-                    "{} disponibles",
-                    formatear_bytes(s.available_memory())
-                ));
+                ui.label(format!("{} disponibles", formatear_bytes(s.disponible)));
             });
             super::super::componentes::barra_progreso(ui, uso / 100., color);
             ui.label(if uso < c.limite as f32 {
@@ -551,19 +518,19 @@ fn contenido_herramienta(
             });
             ui.weak("El ajuste es temporal. Al volver a usar la aplicación, puede tardar más y recuperar la memoria.");
             let mut lista: Vec<_> = s
-                .processes()
+                .procesos
                 .values()
-                .filter(|p| p.memory() > 0 && p.start_time() > 0)
+                .filter(|p| p.bytes > 0 && p.inicio > 0)
                 .collect();
-            lista.sort_unstable_by_key(|p| std::cmp::Reverse(p.memory()));
+            lista.sort_unstable_by_key(|p| std::cmp::Reverse(p.bytes));
             let mut visibles = 0;
             for p in lista
                 .into_iter()
-                .filter(|p| crate::sistema::mantenimiento::misma_sesion(p.pid().as_u32()))
+                .filter(|p| crate::sistema::mantenimiento::misma_sesion(p.pid.as_u32()))
                 .take(5)
             {
                 visibles += 1;
-                let clave = (p.pid().as_u32(), p.start_time());
+                let clave = (p.pid.as_u32(), p.inicio);
                 let activo = t.objetivo == Some(clave);
                 let (r, res) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 40.), egui::Sense::click());
@@ -598,11 +565,11 @@ fn contenido_herramienta(
                 );
                 fila.add_sized(
                     [108., 35.],
-                    egui::Label::new(titular(formatear_bytes(p.memory()), 14.).color(color)),
+                    egui::Label::new(titular(formatear_bytes(p.bytes), 14.).color(color)),
                 );
                 fila.add_sized([94., 35.], egui::Label::new(format!("PID {}", clave.0)));
                 fila.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(egui::Label::new(p.name().to_string_lossy()).truncate());
+                    ui.add(egui::Label::new(p.nombre.to_string_lossy()).truncate());
                 });
                 if res
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -616,14 +583,15 @@ fn contenido_herramienta(
                 ui.weak("Sin procesos disponibles en esta sesión.");
             }
             let elegido = t.objetivo.and_then(|(id, inicio)| {
-                s.process(sysinfo::Pid::from_u32(id))
-                    .filter(|p| p.start_time() == inicio)
+                s.procesos
+                    .get(&sysinfo::Pid::from_u32(id))
+                    .filter(|p| p.inicio == inicio)
             });
             if let Some(p) = elegido {
                 ui.label(format!(
                     "Selección · {}  (PID {})",
-                    p.name().to_string_lossy(),
-                    p.pid()
+                    p.nombre.to_string_lossy(),
+                    p.pid
                 ));
             }
             if !t.memoria.is_empty() {
@@ -651,33 +619,31 @@ fn contenido_herramienta(
         6 => sensores(ui, &a.tareas, componentes),
         5 => {
             let (_, resumen) = interpretar("", cpu, ram, c.limite, red);
-            if a.tareas.respuesta.is_empty() {
-                ui.label(resumen);
-            }
+            ui.label(resumen);
             if accion(ui, "Ver rendimiento") {
                 *destino = Some(Vista::Dashboard);
             }
         }
         0 => {
-            let n = s.cpus().len().max(1) as f32;
+            let n = s.nucleos.len().max(1) as f32;
             if let Some(p) = s
-                .processes()
+                .procesos
                 .values()
-                .filter(|p| p.pid().as_u32() > 4 && p.pid().as_u32() != std::process::id())
-                .max_by(|a, b| a.cpu_usage().total_cmp(&b.cpu_usage()))
+                .filter(|p| p.pid.as_u32() > 4 && p.pid.as_u32() != std::process::id())
+                .max_by(|a, b| a.cpu.total_cmp(&b.cpu))
             {
                 ui.label(titular(
                     format!(
                         "{}   ·   {:.1}% de CPU",
-                        p.name().to_string_lossy(),
-                        p.cpu_usage() / n
+                        p.nombre.to_string_lossy(),
+                        p.cpu / n
                     ),
                     18.,
                 ));
                 ui.label("Es el proceso que más CPU usa ahora. Si es una tarea secundaria, puedes reducir su prioridad.");
                 ui.horizontal_wrapped(|ui| {
                     if accion(ui, "Revisar proceso") {
-                        c.seleccionado = Some((p.pid().as_u32(), p.start_time()));
+                        c.seleccionado = Some((p.pid.as_u32(), p.inicio));
                         c.orden = 0;
                         c.inverso = false;
                         c.solo_red = false;
@@ -803,12 +769,12 @@ use crate::sistema::{
     mantenimiento::{Tareas, recortar},
 };
 
-fn aplicar_ram(t: &mut Tareas, p: &sysinfo::Process) {
+fn aplicar_ram(t: &mut Tareas, p: &crate::sistema::muestreo::Proceso) {
     t.objetivo = None;
-    t.memoria = match recortar(p.pid().as_u32(), p.start_time()) {
+    t.memoria = match recortar(p.pid.as_u32(), p.inicio) {
         Some((antes, Some(despues))) => format!(
             "{} · Antes {}   /   Después {}   /   Cambio {:+.1} MB",
-            p.name().to_string_lossy(),
+            p.nombre.to_string_lossy(),
             formatear_bytes(antes),
             formatear_bytes(despues),
             (despues as f64 - antes as f64) / 1e6
@@ -818,14 +784,14 @@ fn aplicar_ram(t: &mut Tareas, p: &sysinfo::Process) {
     };
 }
 
-pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &sysinfo::Process) {
-    let pid = p.pid().as_u32();
-    let inicio = p.start_time();
-    let nombre = p.name().to_string_lossy();
+pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo::Proceso) {
+    let pid = p.pid.as_u32();
+    let inicio = p.inicio;
+    let nombre = p.nombre.to_string_lossy();
     ui.horizontal_wrapped(|ui| {
         ui.label(titular(nombre.as_ref(), 15.));
         ui.weak(format!("PID {pid}"));
-        ui.colored_label(color_memoria(), formatear_bytes(p.memory()));
+        ui.colored_label(color_memoria(), formatear_bytes(p.bytes));
         if ui.button("Optimizar RAM").clicked() {
             t.objetivo = Some((pid, inicio));
             t.memoria.clear();
@@ -1105,6 +1071,206 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
     });
 }
 
+// El asistente solo propone acciones. Abrir una herramienta nunca aplica un ajuste.
+fn asistente(
+    ui: &mut Ui,
+    a: &mut Asistente,
+    cpu: &[f32],
+    ram: &[f32],
+    limite: u8,
+    red: &EstadisticasRed,
+) -> Option<usize> {
+    let mut destino = None;
+    let violeta = Color32::from_rgb(188, 167, 255);
+    let marco = egui::Frame::new()
+        .fill(Color32::from_rgb(21, 29, 51))
+        .stroke(Stroke::new(1_f32, Color32::from_rgb(60, 68, 104)))
+        .corner_radius(19)
+        .inner_margin(18);
+    marco.show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(44., 44.), egui::Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(r, 14, violeta.gamma_multiply(0.14));
+            for (x, h, color) in [
+                (-12., 4., color_acento()),
+                (-6., 9., color_memoria()),
+                (0., 13., violeta),
+                (6., 7., color_memoria()),
+                (12., 3., color_acento()),
+            ] {
+                let d = vec2(x, 0.);
+                p.line_segment(
+                    [r.center() + d - vec2(0., h), r.center() + d + vec2(0., h)],
+                    Stroke::new(3.5_f32, color),
+                );
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.;
+                ui.label(titular("Asistente del equipo", 20.));
+                ui.label(
+                    RichText::new("Describe un síntoma o elige una consulta rápida.")
+                        .size(14.)
+                        .color(color_secundario()),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::Frame::new()
+                    .fill(violeta.gamma_multiply(0.1))
+                    .corner_radius(15)
+                    .inner_margin(egui::Margin::symmetric(12, 5))
+                    .show(ui, |ui| {
+                        ui.label(titular("Análisis local", 12.).color(violeta));
+                    });
+            });
+        });
+        ui.add_space(4.);
+        let mut enviar = false;
+        let id = ui.id().with("consulta");
+        let foco = ui.memory(|m| m.has_focus(id));
+        egui::Frame::new()
+            .fill(color_fondo())
+            .corner_radius(13)
+            .inner_margin(6)
+            .stroke(Stroke::new(
+                1_f32,
+                if foco { violeta } else { color_borde() },
+            ))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let ancho = ui.available_width();
+                    let r = ui.add_sized(
+                        [ancho - 139., 40.],
+                        egui::TextEdit::singleline(&mut a.consulta)
+                            .id(id)
+                            .frame(false)
+                            .margin(egui::Margin::symmetric(10, 8))
+                            .char_limit(240)
+                            .hint_text("Ej. ¿Por qué se congela mi PC mientras juego?"),
+                    );
+                    let etiqueta = if a.consulta.trim().is_empty() {
+                        "Ver resumen"
+                    } else {
+                        "Analizar"
+                    };
+                    enviar = ui
+                        .add_sized(
+                            [126., 40.],
+                            egui::Button::new(titular(etiqueta, 14.).color(color_fondo()))
+                                .fill(violeta)
+                                .corner_radius(10),
+                        )
+                        .clicked()
+                        || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                });
+            });
+        ui.horizontal_wrapped(|ui| {
+            for (tema, texto) in [
+                (0, "Mi PC va lenta"),
+                (2, "Falla el Wi-Fi"),
+                (6, "Se calienta"),
+                (3, "Falta espacio"),
+                (4, "Dura poco la batería"),
+                (1, "RAM alta"),
+            ] {
+                let color = match tema {
+                    0 => color_acento(),
+                    2 | 1 => color_memoria(),
+                    6 => Color32::from_rgb(255, 156, 197),
+                    3 => Color32::from_rgb(255, 194, 123),
+                    _ => violeta,
+                };
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new(texto).size(13.).color(color))
+                            .corner_radius(16)
+                            .fill(color.gamma_multiply(0.085))
+                            .stroke(Stroke::new(1_f32, color.gamma_multiply(0.2))),
+                    )
+                    .clicked()
+                {
+                    a.consulta = texto.into();
+                    enviar = true;
+                }
+            }
+        });
+        if enviar {
+            let pregunta = if a.consulta.trim().is_empty() {
+                "Resumen de mi equipo".to_owned()
+            } else {
+                a.consulta.trim().to_owned()
+            };
+            let (temas, respuesta) = interpretar(&pregunta, cpu, ram, limite, red);
+            a.historial.push_front((pregunta, temas, respuesta));
+            a.historial.truncate(5);
+            a.consulta.clear();
+        }
+        if !a.historial.is_empty() {
+            ui.add_space(4.);
+            let (pregunta, temas, respuesta) = &a.historial[0];
+            let resultado = egui::Frame::new()
+                .inner_margin(14)
+                .corner_radius(12)
+                .fill(color_barra_lateral())
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(titular(pregunta, 17.).color(violeta));
+                    });
+                    ui.label(respuesta);
+                    let acciones = [
+                        "Revisar CPU",
+                        "Ver aplicaciones",
+                        "Probar conexión",
+                        "Revisar disco",
+                        "Ver planes de energía",
+                        "Ver resumen",
+                        "Consultar sensores",
+                    ];
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, &tema) in temas.iter().enumerate() {
+                            let pulsado = if i == 0 {
+                                accion(ui, acciones[tema])
+                            } else {
+                                ui.button(acciones[tema]).clicked()
+                            };
+                            if pulsado {
+                                destino = Some(tema);
+                            }
+                        }
+                    });
+                });
+            if enviar {
+                resultado.response.scroll_to_me(None);
+            }
+            let mut borrar = false;
+            ui.horizontal(|ui| {
+                if ui.button("Nueva consulta").clicked() {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    a.consulta.clear();
+                }
+                if ui.button("Limpiar historial").clicked() {
+                    borrar = true;
+                }
+            });
+            if borrar {
+                a.historial.clear();
+            }
+            if a.historial.len() > 1 {
+                ui.collapsing("Consultas anteriores de esta sesión", |ui| {
+                    for (pregunta, _, respuesta) in a.historial.iter().skip(1) {
+                        ui.label(titular(pregunta, 15.));
+                        ui.label(respuesta);
+                        ui.separator();
+                    }
+                });
+            }
+        }
+    });
+    destino
+}
+
 fn interpretar(
     texto: &str,
     cpu: &[f32],
@@ -1119,6 +1285,7 @@ fn interpretar(
         .replace('í', "i")
         .replace('ó', "o")
         .replace('ú', "u");
+    let normal = normal.replace("wi-fi", "wifi");
     let palabras: Vec<_> = normal.split(|c: char| !c.is_alphanumeric()).collect();
     let media = |v: &[f32]| v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32;
     let (procesador, memoria) = (media(cpu), media(ram));
@@ -1191,11 +1358,51 @@ fn interpretar(
             " No se confirmó un enlace activo. Comprueba el cable o Wi-Fi."
         });
     }
-    if temas.len() > 1 {
-        r.push_str(" Se resaltaron los temas relacionados.");
+
+    if let Some(tema) = temas.first() {
+        let pauta = match tema {
+            6 => {
+                "Comprueba la temperatura durante la tarea que produce el calor. Una zona térmica puede corresponder a varios componentes."
+            }
+            3 => {
+                "Revisa el tamaño de los temporales y conserva cualquier archivo que no reconozcas."
+            }
+            4 => "Compara los planes disponibles y revisa el consumo antes de cambiar de plan.",
+            1 => {
+                "Comprueba qué aplicaciones ocupan más memoria antes de decidir si necesitas liberar RAM."
+            }
+            0 => "Revisa el proceso que más CPU utiliza mientras ocurre la lentitud.",
+            _ => "",
+        };
+        if !pauta.is_empty() {
+            r.push(' ');
+            r.push_str(pauta);
+        }
     }
     if temas.is_empty() {
         temas.push(5);
     }
     (temas, r)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn consultas_rapidas_dirigen_a_su_herramienta() {
+        let red = crate::sistema::red::leer(&sysinfo::Networks::new());
+        for (texto, tema) in [
+            ("Mi PC va lenta", 0),
+            ("Falla el Wi-Fi", 2),
+            ("Se calienta", 6),
+            ("Falta espacio", 3),
+            ("Dura poco la batería", 4),
+            ("RAM alta", 1),
+            ("Resumen de mi equipo", 5),
+        ] {
+            let (temas, diagnostico) = interpretar(texto, &[5.; 5], &[60.; 5], 85, &red);
+            assert_eq!(temas.first(), Some(&tema), "{texto}");
+            assert!(!diagnostico.is_empty());
+        }
+    }
 }

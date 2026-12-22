@@ -14,6 +14,7 @@ pub struct Revision {
 
 #[derive(Default)]
 pub struct Asistente {
+    pub dias: u8,
     pub tareas: super::mantenimiento::Tareas,
     pub temporales: Option<Temporales>,
     pub escaneo: Option<Receiver<Temporales>>,
@@ -66,9 +67,13 @@ impl Asistente {
         let (tx, rx) = mpsc::channel();
         self.tareas.confirmar = false;
         self.tareas.pagina = 0;
+        self.temporales = None;
+        self.tareas.buscar.clear();
+        self.tareas.categoria = 0;
+        let dias = self.dias.max(1);
         self.escaneo = Some(rx);
         std::thread::spawn(move || {
-            let mut t = temporales();
+            let mut t = temporales(dias);
             t.lista.sort_unstable_by_key(|v| std::cmp::Reverse(v.bytes));
             let _ = tx.send(t);
         });
@@ -78,7 +83,9 @@ impl Asistente {
         if let Some(rx) = &self.escaneo {
             match rx.try_recv() {
                 Ok(datos) => {
-                    self.temporales = Some(datos);
+                    if self.herramienta == Some(3) {
+                        self.temporales = Some(datos);
+                    }
                     self.escaneo = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -184,18 +191,21 @@ pub struct Temporales {
 }
 
 // Inventario acotado y de solo lectura. No seguimos enlaces ni puntos de unión.
-fn temporales() -> Temporales {
+fn temporales(dias: u8) -> Temporales {
     use std::os::windows::fs::MetadataExt;
     let mut datos = Temporales::default();
-    let Some(base) = super::mantenimiento::raiz() else {
+    let mut pendientes: Vec<_> = super::mantenimiento::Origen::TODOS
+        .into_iter()
+        .rev()
+        .filter_map(|origen| origen.raiz().map(|base| (origen, base)))
+        .collect();
+    if pendientes.is_empty() {
         datos.parcial = true;
-        datos.omitidos = 1;
         return datos;
-    };
-    let mut pendientes = vec![base];
+    }
     let mut entradas = 0;
     let inicio = std::time::Instant::now();
-    while let Some(ruta) = pendientes.pop() {
+    while let Some((origen, ruta)) = pendientes.pop() {
         let Ok(lista) = std::fs::read_dir(ruta) else {
             datos.omitidos += 1;
             continue;
@@ -219,19 +229,23 @@ fn temporales() -> Temporales {
                 continue;
             }
             if meta.is_dir() {
-                pendientes.push(archivo.path());
+                pendientes.push((origen, archivo.path()));
                 continue;
             }
             if meta.is_file()
+                && meta.file_attributes() & 5 == 0
+                && let Some(grupo) = origen.clasificar(&archivo.path())
                 && meta
                     .modified()
                     .ok()
                     .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|t| t.as_secs() >= 604800)
+                    .is_some_and(|t| t.as_secs() >= u64::from(dias) * 86400)
             {
                 datos.bytes = datos.bytes.saturating_add(meta.len());
                 datos.archivos += 1;
                 datos.lista.push(super::mantenimiento::Archivo {
+                    origen,
+                    grupo,
                     ruta: archivo.path(),
                     bytes: meta.len(),
                     fecha: meta.last_write_time(),

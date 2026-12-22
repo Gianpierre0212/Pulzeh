@@ -29,11 +29,11 @@ pub struct Lectura {
     pub cpu: f32,
 }
 impl Lectura {
-    pub fn tomar(s: &System) -> Self {
+    pub fn tomar(s: &System, procesos: &System) -> Self {
         let (usada, total, porcentaje) = memoria::leer(s);
         Self {
             instante: Instant::now(),
-            procesos: s
+            procesos: procesos
                 .processes()
                 .iter()
                 .map(|(&pid, p)| {
@@ -75,6 +75,8 @@ impl Lectura {
 pub struct Pedido {
     pub hardware: bool,
     pub disco: bool,
+    pub procesos: bool,
+    pub tcp: bool,
 }
 pub struct Muestra {
     pub datos: Lectura,
@@ -93,19 +95,27 @@ impl Monitor {
         let (pedir, cola) = mpsc::sync_channel::<Pedido>(1);
         let (enviar, recibir) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
+            let mut procesos = System::new();
+            let mut con_procesos = false;
             while let Ok(pedido) = cola.recv() {
                 let discos = pedido.disco.then(Disks::new_with_refreshed_list);
                 let sensores = pedido.hardware.then(Components::new_with_refreshed_list);
                 if pedido.hardware {
                     sistema.refresh_cpu_frequency();
                 }
-                sistema.refresh_processes_specifics(
-                    ProcessesToUpdate::All,
-                    true,
-                    sysinfo::ProcessRefreshKind::nothing()
-                        .with_cpu()
-                        .with_memory(),
-                );
+                if pedido.procesos {
+                    procesos.refresh_processes_specifics(
+                        ProcessesToUpdate::All,
+                        true,
+                        sysinfo::ProcessRefreshKind::nothing()
+                            .with_cpu()
+                            .with_memory(),
+                    );
+                } else if con_procesos {
+                    // Suelta los identificadores de Windows y la tabla al salir de las vistas que la usan.
+                    procesos = System::new();
+                }
+                con_procesos = pedido.procesos;
                 cpu::actualizar(&mut sistema);
                 memoria::actualizar(&mut sistema);
                 red::actualizar(&mut redes);
@@ -113,10 +123,12 @@ impl Monitor {
                 let mut red = red::leer(&redes);
                 red::enriquecer_desde_windows(&mut red);
                 red::aplicar_resumen_fisico(&mut red);
-                red.conexiones_tcp = red::leer_conexiones_por_aplicacion(&sistema);
+                if pedido.tcp {
+                    red.conexiones_tcp = red::leer_conexiones_por_aplicacion(&procesos);
+                }
                 if enviar
                     .send(Muestra {
-                        datos: Lectura::tomar(&sistema),
+                        datos: Lectura::tomar(&sistema, &procesos),
                         red,
                         hora,
                         discos,

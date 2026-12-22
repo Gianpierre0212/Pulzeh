@@ -21,6 +21,8 @@ use windows_sys::Win32::{
 
 #[derive(Clone)]
 pub struct Archivo {
+    pub origen: Origen,
+    pub grupo: usize,
     pub ruta: PathBuf,
     pub bytes: u64,
     pub fecha: u64,
@@ -28,32 +30,73 @@ pub struct Archivo {
     pub elegido: bool,
 }
 
-pub fn raiz() -> Option<PathBuf> {
-    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Temp");
-    if !local.is_absolute()
-        || fs::symlink_metadata(&local).ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    {
-        return None;
+pub const CATEGORIAS: [&str; 6] = [
+    "Caché y temporales",
+    "Registros temporales",
+    "Otros en Temp",
+    "Volcados de errores",
+    "Caché de DirectX",
+    "Informes de Windows archivados",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origen {
+    Temporal,
+    Volcados,
+    DirectX,
+    Informes,
+}
+impl Origen {
+    pub const TODOS: [Self; 4] = [
+        Self::Volcados,
+        Self::DirectX,
+        Self::Informes,
+        Self::Temporal,
+    ];
+    // Solo carpetas concretas del perfil. No se aceptan rutas de la interfaz ni enlaces intermedios.
+    pub fn raiz(self) -> Option<PathBuf> {
+        let ruta = match self {
+            Self::Temporal => "Temp",
+            Self::Volcados => "CrashDumps",
+            Self::DirectX => "D3DSCache",
+            Self::Informes => r"Microsoft\Windows\WER\ReportArchive",
+        };
+        let perfil = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+        if !perfil.is_absolute() {
+            return None;
+        }
+        let mut base = fs::canonicalize(perfil).ok()?;
+        for parte in std::path::Path::new(ruta).iter() {
+            base.push(parte);
+            let m = fs::symlink_metadata(&base).ok()?;
+            if !m.is_dir() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return None;
+            }
+        }
+        Some(base)
     }
-    fs::canonicalize(local).ok()
+    pub fn clasificar(self, ruta: &std::path::Path) -> Option<usize> {
+        let ext = ruta
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        match (self, ext.as_str()) {
+            (Self::Temporal, "tmp" | "temp" | "cache") => Some(1),
+            (Self::Temporal, "log" | "etl" | "dmp") => Some(2),
+            (Self::Temporal, _) => Some(3),
+            (Self::Volcados, "dmp" | "mdmp" | "hdmp") => Some(4),
+            (Self::DirectX, "idx" | "val" | "bin" | "cache") => Some(5),
+            (Self::Informes, "wer" | "dmp" | "hdmp" | "mdmp" | "xml" | "txt" | "cab") => Some(6),
+            _ => None,
+        }
+    }
 }
 
 impl Archivo {
     pub fn categoria(&self) -> usize {
-        match self
-            .ruta
-            .extension()
-            .and_then(|v| v.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "tmp" | "temp" | "cache" => 1,
-            "log" | "etl" | "dmp" => 2,
-            _ => 3,
-        }
+        self.grupo
     }
-
     // Validamos el archivo abierto en exclusiva y eliminamos usando ese mismo identificador.
     fn eliminar(&self, base: &std::path::Path) -> bool {
         if !self.elegido || !self.ruta.starts_with(base) {
@@ -109,6 +152,10 @@ impl Archivo {
 
 #[derive(Default)]
 pub struct Tareas {
+    pub candidatos: Vec<(sysinfo::Pid, u64)>,
+    pub seleccion: Vec<(u32, u64)>,
+    pub impulso: Option<Receiver<String>>,
+    pub resultado_impulso: String,
     pub pagina: usize,
     pub categoria: usize,
     pub buscar: String,
@@ -143,19 +190,56 @@ fn recibir<T: Default>(canal: &mut Option<Receiver<T>>) -> Option<T> {
 }
 
 impl Tareas {
+    pub fn impulsar(&mut self) {
+        if self.impulso.is_some() || self.seleccion.is_empty() {
+            return;
+        }
+        let objetivos = std::mem::take(&mut self.seleccion);
+        self.resultado_impulso.clear();
+        self.impulso = Some(ejecutar(move || {
+            let mut equipo = sysinfo::System::new();
+            equipo.refresh_memory();
+            let inicial = equipo.available_memory();
+            let mut aplicados = 0;
+            let mut cambio = 0_i128;
+            let mut sin_lectura = 0;
+            for &(pid, inicio) in &objetivos {
+                if let Some((antes, despues)) = recortar(pid, inicio) {
+                    aplicados += 1;
+                    if let Some(valor) = despues {
+                        cambio += valor as i128 - antes as i128;
+                    } else {
+                        sin_lectura += 1;
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            equipo.refresh_memory();
+            let final_ram = equipo.available_memory();
+            format!(
+                "Aplicados {aplicados} de {} · Sin segunda lectura {sin_lectura}\nMemoria residente de procesos medidos {:+.1} MB\nDisponible en el equipo {:.2} → {:.2} GB ({:+.1} MB a los 2 s)",
+                objetivos.len(),
+                cambio as f64 / 1e6,
+                inicial as f64 / 1e9,
+                final_ram as f64 / 1e9,
+                (final_ram as f64 - inicial as f64) / 1e6
+            )
+        }));
+    }
     pub fn limpiar(&mut self, lista: Vec<Archivo>) {
         if self.borrando.is_some() {
             return;
         }
         self.confirmar = false;
         self.borrando = Some(ejecutar(move || {
-            let Some(base) = raiz() else {
-                return "No se pudo verificar la carpeta temporal".into();
-            };
+            let bases = Origen::TODOS.map(|o| (o, o.raiz()));
             let mut cantidad = 0;
             let mut bytes = 0;
             for archivo in &lista {
-                if archivo.eliminar(&base) {
+                if let Some((_, Some(base))) = bases.iter().find(|(o, _)| *o == archivo.origen)
+                    && archivo.origen.clasificar(&archivo.ruta) == Some(archivo.grupo)
+                    && archivo.eliminar(base)
+                {
                     cantidad += 1;
                     bytes += archivo.bytes;
                 }
@@ -168,6 +252,9 @@ impl Tareas {
         }));
     }
     pub fn actualizar(&mut self, termico: bool) -> bool {
+        if let Some(v) = recibir(&mut self.impulso) {
+            self.resultado_impulso = v;
+        }
         if let Some(v) = recibir(&mut self.red) {
             self.diagnostico = v;
         }
@@ -318,5 +405,91 @@ pub fn recortar(pid: u32, inicio: u64) -> Option<(u64, Option<u64>)> {
         };
         CloseHandle(h);
         resultado
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn categorias_respetan_su_directorio() {
+        for origen in [Origen::Volcados, Origen::DirectX, Origen::Informes] {
+            assert_eq!(
+                origen.clasificar(std::path::Path::new("personal.pdf")),
+                None
+            );
+        }
+        assert_eq!(
+            Origen::Volcados.clasificar(std::path::Path::new("app.DMP")),
+            Some(4)
+        );
+        assert_eq!(
+            Origen::DirectX.clasificar(std::path::Path::new("shader.idx")),
+            Some(5)
+        );
+    }
+    #[test]
+    fn elimina_solo_el_archivo_de_prueba_que_no_cambio() {
+        let carpeta = std::env::temp_dir().join(format!("pulzeh-prueba-{}", std::process::id()));
+        fs::create_dir(&carpeta).unwrap();
+        let base = fs::canonicalize(carpeta).unwrap();
+        let ruta = base.join("ejemplo.tmp");
+        fs::write(&ruta, b"dato").unwrap();
+        let m = fs::metadata(&ruta).unwrap();
+        let mut archivo = Archivo {
+            ruta,
+            fecha: m.last_write_time(),
+            creacion: m.creation_time(),
+            bytes: m.len(),
+            grupo: 1,
+            origen: Origen::Temporal,
+            elegido: false,
+        };
+        assert!(!archivo.eliminar(&base));
+        archivo.elegido = true;
+        assert!(!archivo.eliminar(&base.join("otro")));
+        archivo.bytes += 1;
+        assert!(!archivo.eliminar(&base));
+        archivo.bytes -= 1;
+        assert!(archivo.eliminar(&base));
+        assert!(!archivo.ruta.exists());
+        fs::remove_dir(base).unwrap();
+    }
+    #[test]
+    fn rechaza_el_propio_proceso() {
+        assert!(recortar(std::process::id(), 0).is_none());
+    }
+    #[test]
+    #[ignore]
+    fn auxiliar_ram() {
+        let carga = vec![31_u8; 32_000_000];
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        std::hint::black_box(carga);
+    }
+    #[test]
+    fn impulso_solo_sobre_auxiliar_propio() {
+        let mut hijo = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "sistema::mantenimiento::pruebas::auxiliar_ram",
+            ])
+            .creation_flags(0x08000000)
+            .spawn()
+            .unwrap();
+        let pid = hijo.id();
+        std::thread::sleep(std::time::Duration::from_millis(650));
+        let mut sistema = sysinfo::System::new();
+        let id = sysinfo::Pid::from_u32(pid);
+        sistema.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&[id]),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().with_memory(),
+        );
+        let inicio = sistema.process(id).unwrap().start_time();
+        assert!(recortar(pid, inicio + 1).is_none());
+        let (antes, despues) = recortar(pid, inicio).unwrap();
+        println!("Auxiliar antes {antes} B, después {} B", despues.unwrap());
+        assert!(hijo.wait().unwrap().success());
     }
 }

@@ -31,6 +31,7 @@ impl Centro {
             limite: 85,
             ..Default::default()
         };
+        datos.asistente.dias = 7;
         if let Ok(texto) = std::fs::read_to_string(Self::ruta()) {
             let mut campos = texto.split_whitespace();
             datos.limite = campos

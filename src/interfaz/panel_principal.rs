@@ -1100,6 +1100,11 @@ fn mostrar_pantalla_procesos(
     );
     ui.add_space(ESPACIADO_SECCION);
 
+    if sistema.procesos.is_empty() {
+        ui.spinner();
+        ui.label("Consultando los procesos de Windows…");
+        return;
+    }
     ui.columns(3, |cols| {
         let n = sistema.nucleos.len().max(1) as f32;
         let procesos = &sistema.procesos;

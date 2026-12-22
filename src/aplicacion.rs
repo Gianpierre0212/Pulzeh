@@ -1,6 +1,6 @@
 use eframe::egui;
 use std::time::Instant;
-use sysinfo::{Components, Disks, Networks, ProcessesToUpdate, System};
+use sysinfo::{Components, Disks, Networks, System};
 
 use crate::sistema::muestreo::{Lectura, Monitor, Pedido};
 use crate::{interfaz, modelos, sistema};
@@ -56,18 +56,11 @@ impl AplicacionPulzeh {
         let mut sistema = System::new();
         sistema.refresh_cpu_all();
         sistema.refresh_memory();
-        sistema.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            sysinfo::ProcessRefreshKind::nothing()
-                .with_cpu()
-                .with_memory(),
-        );
         let redes = Networks::new_with_refreshed_list();
         let mut estadisticas_red = sistema::red::leer(&redes);
         sistema::red::enriquecer_desde_windows(&mut estadisticas_red);
         sistema::red::aplicar_resumen_fisico(&mut estadisticas_red);
-        estadisticas_red.conexiones_tcp = sistema::red::leer_conexiones_por_aplicacion(&sistema);
+
         let discos = Disks::new_with_refreshed_list();
         let componentes = Components::new();
 
@@ -76,7 +69,7 @@ impl AplicacionPulzeh {
             motor: sistema::rendimiento::vigilar_gpu(),
             gpu: None,
             logo_pulzeh,
-            sistema: Lectura::tomar(&sistema),
+            sistema: Lectura::tomar(&sistema, &sistema),
             monitor: Monitor::iniciar(contexto.clone(), sistema, redes),
             nombre_sistema: System::name().unwrap_or_default(),
             version_sistema: System::os_version().unwrap_or_default(),
@@ -99,6 +92,11 @@ impl AplicacionPulzeh {
 }
 
 impl eframe::App for AplicacionPulzeh {
+    // Limita el ancho del atlas de fuentes en GPU. Los glifos se añaden bajo demanda.
+    fn raw_input_hook(&mut self, _: &egui::Context, entrada: &mut egui::RawInput) {
+        entrada.max_texture_side = Some(entrada.max_texture_side.unwrap_or(2048).min(2048));
+    }
+
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
         if self.vista_actual == modelos::Vista::Hardware && self.gpu.is_none() {
             let (emisor, gpu) = std::sync::mpsc::channel();
@@ -124,10 +122,16 @@ impl eframe::App for AplicacionPulzeh {
         if self.centro.asistente.tareas.actualizar(termico) {
             self.actualizar_disco = true;
             self.centro.asistente.temporales = None;
-            self.centro.asistente.analizar();
+            if self.centro.asistente.herramienta == Some(3) {
+                self.centro.asistente.analizar();
+            }
         }
         let tareas = &self.centro.asistente.tareas;
-        if tareas.borrando.is_some() || tareas.red.is_some() || tareas.consulta.is_some() {
+        if tareas.impulso.is_some()
+            || tareas.borrando.is_some()
+            || tareas.red.is_some()
+            || tareas.consulta.is_some()
+        {
             contexto.request_repaint_after(std::time::Duration::from_millis(250));
         }
         if self.centro.asistente.pendiente.is_some() || self.centro.asistente.escaneo.is_some() {
@@ -218,7 +222,20 @@ impl eframe::App for AplicacionPulzeh {
             if self
                 .monitor
                 .pedir
-                .try_send(Pedido { hardware, disco })
+                .try_send(Pedido {
+                    hardware,
+                    disco,
+                    procesos: matches!(
+                        self.vista_actual,
+                        modelos::Vista::Procesos
+                            | modelos::Vista::Centro
+                            | modelos::Vista::Dashboard
+                    ) || matches!(self.centro.asistente.herramienta, Some(0 | 1)),
+                    tcp: matches!(
+                        self.vista_actual,
+                        modelos::Vista::Procesos | modelos::Vista::Dashboard
+                    ),
+                })
                 .is_ok()
             {
                 self.pendiente = true;

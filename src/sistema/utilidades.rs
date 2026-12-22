@@ -25,6 +25,8 @@ pub struct Utilidades {
     pub informe: Option<Informe>,
     tarea: Option<JoinHandle<Result<Informe, String>>>,
     cancelar: Arc<AtomicBool>,
+    pub inicio: Option<Vec<super::inicio::AppInicio>>,
+    inicio_rx: Option<std::sync::mpsc::Receiver<Vec<super::inicio::AppInicio>>>,
 }
 pub const TIPOS_ARCHIVO: [&str; 8] = [
     "Documentos",
@@ -108,6 +110,25 @@ impl Utilidades {
                 Err(_) => self.mensaje = "Análisis interrumpido".into(),
             }
         }
+        if let Some(rx) = &self.inicio_rx {
+            match rx.try_recv() {
+                Ok(lista) => {
+                    self.inicio = Some(lista);
+                    self.inicio_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.inicio = Some(Vec::new());
+                    self.inicio_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
+    pub fn cargar_inicio(&mut self) {
+        if self.inicio.is_some() || self.inicio_rx.is_some() {
+            return;
+        }
+        self.inicio_rx = Some(super::trabajos::ejecutar(super::inicio::leer));
     }
 }
 fn local(m: &fs::Metadata) -> bool {

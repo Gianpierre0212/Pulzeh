@@ -10,6 +10,8 @@ pub mod energia;
 
 pub mod hardware;
 
+pub mod inicio;
+
 pub mod mantenimiento;
 
 pub mod sensores;

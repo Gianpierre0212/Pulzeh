@@ -82,8 +82,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Batería ampliada con la interfaz nativa de batería (`CM_Get_Device_Interface_List_SizeW`/`ListW` + `IOCTL_BATTERY_QUERY_TAG`/`IOCTL_BATTERY_QUERY_INFORMATION`): capacidad de diseño, capacidad llena actual, carga restante, ciclos y salud estimada por capacidad, con aviso de que Windows puede limitar la carga máxima.
 - [x] Verificación real en esta laptop: diseño 63 041 mWh, máximo actual 58 247 mWh, restante 54 471 mWh, 73 ciclos, 94 % cargando. Si el firmware no expone diseño/ciclos se muestra "no disponibles". Pruebas: 28 superadas, 1 ignorada.
 
-## FASE 9 — Inicio y herramientas adicionales ⏳
-- [ ] Gestor de aplicaciones de inicio (solo lectura + acciones autorizadas) si el tiempo lo permite.
+## FASE 9 — Inicio y herramientas adicionales ✅
+- [x] Nuevo `sistema/inicio.rs`: inventario de solo lectura de aplicaciones de inicio desde claves `Run` (usuario, equipo y 32 bits) y carpetas Startup del menú Inicio, con límite de 256 entradas y lectura asíncrona en la cola de trabajos.
+- [x] Tarjeta "Aplicaciones de inicio" en Herramientas con nombre, ámbito, origen y comando; botón para administrarlas en Configuración de Windows (`ms-settings:startupapps`) y volver a leer. PULZEH no modifica entradas del registro ni archivos de inicio. Pruebas: 29 superadas, 1 ignorada.
 
 ## FASE 10 — Asistente inteligente y diagnóstico general ⏳
 - [ ] Respuestas con evidencia de procesos y correlaciones medidas.

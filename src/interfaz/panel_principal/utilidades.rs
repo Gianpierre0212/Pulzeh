@@ -189,6 +189,7 @@ pub(super) fn caja(
         None,
     );
     ui.add_space(14.);
+    u.recibir();
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             if let Some(bateria) = bateria {
@@ -266,4 +267,61 @@ pub(super) fn caja(
             }
         });
     }
+    ui.add_space(12.);
+    u.cargar_inicio();
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Aplicaciones de inicio", 19.).color(color_violeta()));
+            ui.weak("Solo lectura · las entradas se leen del registro y de las carpetas Startup");
+        });
+        ui.add_space(4.);
+        match &u.inicio {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Leyendo aplicaciones de inicio…");
+                });
+            }
+            Some(lista) if lista.is_empty() => {
+                ui.label("Windows no devolvió aplicaciones de inicio para este usuario.");
+            }
+            Some(lista) => {
+                ui.label(format!(
+                    "{} entradas detectadas. PULZEH no las modifica: actívalas o desactívalas en Configuración de Windows.",
+                    lista.len()
+                ));
+                egui::ScrollArea::vertical()
+                    .id_salt("apps_inicio")
+                    .max_height(240.)
+                    .show(ui, |ui| {
+                        for app in lista {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.strong(&app.nombre);
+                                ui.weak(format!("· {} · {}", app.ambito, app.origen));
+                            });
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&app.comando).monospace().small(),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&app.comando);
+                            ui.add_space(4.);
+                        }
+                    });
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Administrar en Configuración de Windows")
+                .clicked()
+            {
+                explorar("ms-settings:startupapps".as_ref(), &mut u.mensaje);
+            }
+            if ui.button("Volver a leer").clicked() {
+                u.inicio = None;
+                u.cargar_inicio();
+            }
+        });
+    });
 }

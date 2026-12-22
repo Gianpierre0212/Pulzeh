@@ -95,8 +95,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Estado vacío unificado (`estado_vacio`) para listas sin resultados o sin datos: discos físicos no expuestos, búsqueda de procesos sin coincidencias, adaptadores de red, conexiones TCP e historial de alertas.
 - [x] Modo claro/oscuro revisado en todos los widgets personalizados: no quedan colores de texto fijos fuera de la paleta; el botón de acción destructiva es rojo con texto blanco en ambos temas y la prueba de contraste WCAG AA (≥ 4,5:1) cubre texto y acentos sobre los tres fondos en ambos temas. Pruebas: 32 superadas, 1 ignorada.
 
-## FASE 12 — Animaciones, fluidez y accesibilidad ⏳
-- [ ] 30 FPS máx. en animaciones decorativas, pausa en reposo/minimizado, movimiento reducido.
+## FASE 12 — Animaciones, fluidez y accesibilidad ✅
+- [x] Animación de Inicio limitada a 30 FPS (33 ms) y en pausa con movimiento reducido, modo ahorro, ventana minimizada o sin foco; transiciones de tarjetas desactivadas con \"Reducir movimiento\".
+- [x] Accesibilidad: atajos de teclado Alt+1…Alt+7 para cambiar de sección (desactivados mientras hay un modal abierto), activación con Enter/Espacio y anillo de foco visible en navegación lateral, tarjetas de herramientas y filas de procesos; información accesible (`widget_info`) en filas de procesos y tooltips con el atajo en cada sección. Pruebas: 32 superadas, 1 ignorada.
 
 ## FASE 13 — Auditoría de seguridad y dependencias ⏳
 - [ ] Revisar `unsafe`, `unwrap`, comandos, dependencias, `cargo audit`, clippy.

@@ -398,7 +398,10 @@ pub(super) fn inicio(
             let (r, res) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 100.), egui::Sense::click());
             res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, nombre));
-            let activo = res.hovered() || res.has_focus();
+            let enfocado = res.has_focus();
+            let teclado = enfocado
+                && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+            let activo = res.hovered() || enfocado;
             let avance = if c.reducir_movimiento {
                 f32::from(activo)
             } else {
@@ -415,7 +418,7 @@ pub(super) fn inicio(
                 r,
                 16,
                 Stroke::new(
-                    1.0_f32,
+                    if enfocado { 2.0_f32 } else { 1.0_f32 },
                     if activo {
                         color
                     } else {
@@ -457,7 +460,9 @@ pub(super) fn inicio(
             );
             if res
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("Abrir {nombre} (Enter)"))
                 .clicked()
+                || teclado
             {
                 abrir_panel = Some(id);
             }

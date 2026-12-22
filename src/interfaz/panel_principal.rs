@@ -51,6 +51,22 @@ pub fn mostrar(
     centro: &mut crate::modelos::Centro,
 ) -> Option<Vista> {
     let mut nueva_vista = None;
+    // Atajos de teclado Alt+1..Alt+7 para cambiar de sección sin ratón.
+    if centro.asistente.herramienta.is_none() {
+        for (tecla, vista) in [
+            (egui::Key::Num1, Vista::Inicio),
+            (egui::Key::Num2, Vista::Dashboard),
+            (egui::Key::Num3, Vista::Hardware),
+            (egui::Key::Num4, Vista::Procesos),
+            (egui::Key::Num5, Vista::Espacio),
+            (egui::Key::Num6, Vista::Utilidades),
+            (egui::Key::Num7, Vista::Centro),
+        ] {
+            if contexto.input_mut(|i| i.consume_key(egui::Modifiers::ALT, tecla)) {
+                nueva_vista = Some(vista);
+            }
+        }
+    }
     let ancho_logo = 96.0;
     let tamano_original_logo = logo_pulzeh.size_vec2();
     let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
@@ -143,7 +159,16 @@ pub fn mostrar(
                         }
                         ui.spacing_mut().item_spacing.y = if compacto { 4. } else { 6. };
                         for &(vista, icono, titulo) in entradas {
-                            if boton_navegacion(ui, icono, titulo, vista_actual == vista) {
+                            let atajo = match vista {
+                                Vista::Inicio => "Alt+1",
+                                Vista::Dashboard => "Alt+2",
+                                Vista::Hardware => "Alt+3",
+                                Vista::Procesos => "Alt+4",
+                                Vista::Espacio => "Alt+5",
+                                Vista::Utilidades => "Alt+6",
+                                Vista::Centro => "Alt+7",
+                            };
+                            if boton_navegacion(ui, icono, titulo, vista_actual == vista, atajo) {
                                 nueva_vista = Some(vista);
                             }
                         }
@@ -311,12 +336,21 @@ pub fn mostrar(
 mod inicio;
 mod utilidades;
 use inicio::{inicio, titular};
-fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado: bool) -> bool {
+fn boton_navegacion(
+    ui: &mut egui::Ui,
+    icono: Icono,
+    titulo: &str,
+    seleccionado: bool,
+    atajo: &str,
+) -> bool {
     let (rectangulo, respuesta) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
     respuesta.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, seleccionado, titulo)
     });
+    let teclado = respuesta.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+    let enfocado = respuesta.has_focus();
 
     let acento = match icono {
         Icono::Hardware => super::estilos::color_memoria(),
@@ -373,9 +407,19 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
             super::estilos::color_texto()
         },
     );
+    if enfocado {
+        pintor.rect_stroke(
+            rectangulo,
+            egui::CornerRadius::same(11),
+            egui::Stroke::new(2.0_f32, acento),
+            egui::StrokeKind::Inside,
+        );
+    }
     respuesta
         .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(format!("{titulo} ({atajo})"))
         .clicked()
+        || teclado
 }
 
 fn mostrar_icono(ui: &mut egui::Ui, icono: Icono, tamano: f32, color: egui::Color32) {
@@ -1635,8 +1679,19 @@ fn mostrar_pantalla_procesos(
             let clave = (pid.as_u32(), p.inicio);
             let (r, _) = ui.allocate_exact_size(egui::vec2(ancho, 38.), egui::Sense::hover());
             let res = ui.interact(r, ui.id().with(clave), egui::Sense::click());
+            res.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Button,
+                    true,
+                    centro.seleccionado == Some(clave),
+                    p.nombre.to_string_lossy().into_owned(),
+                )
+            });
             tabla.sobre_filas |= res.hovered() || res.is_pointer_button_down_on();
             let activo = centro.seleccionado == Some(clave);
+            let enfocado = res.has_focus();
+            let teclado = enfocado
+                && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
             let pintor = ui.painter_at(r);
             let fondo = if activo {
                 color_coral().gamma_multiply(0.12)
@@ -1648,6 +1703,14 @@ fn mostrar_pantalla_procesos(
                 color_superficie()
             };
             pintor.rect_filled(r, 8, fondo);
+            if enfocado {
+                pintor.rect_stroke(
+                    r,
+                    8,
+                    egui::Stroke::new(2.0_f32, color_acento()),
+                    egui::StrokeKind::Inside,
+                );
+            }
             let cpu = p.cpu / cantidad_cpu_logica;
             let nombre = p.nombre.to_string_lossy();
             for (j, (texto, color)) in [
@@ -1705,6 +1768,7 @@ fn mostrar_pantalla_procesos(
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!("{nombre} · Ver detalles del proceso"))
                 .clicked()
+                || teclado
             {
                 centro.seleccionado = Some(clave);
                 centro.enfocar_detalle = true;

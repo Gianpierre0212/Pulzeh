@@ -3,6 +3,8 @@ use sysinfo::Networks;
 /// Representa los datos básicos de la red.
 pub struct EstadisticasRed {
     pub interfaces: usize,
+    pub interfaces_fisicas_activas: usize,
+    pub resumen_fisico_confirmado: bool,
     pub recibidos: u64,
     pub enviados: u64,
     pub descarga_bytes_segundo: f64,
@@ -46,8 +48,8 @@ pub fn leer(redes: &Networks) -> EstadisticasRed {
     let mut detalles_interfaces = Vec::with_capacity(redes.len());
 
     for (nombre, red) in redes {
-        recibidos += red.received();
-        enviados += red.transmitted();
+        recibidos += red.total_received();
+        enviados += red.total_transmitted();
         detalles_interfaces.push(InterfazRed {
             nombre: nombre.clone(),
             tipo: clasificar_interfaz(nombre),
@@ -66,12 +68,50 @@ pub fn leer(redes: &Networks) -> EstadisticasRed {
 
     EstadisticasRed {
         interfaces: redes.len(),
+        interfaces_fisicas_activas: 0,
+        resumen_fisico_confirmado: false,
         recibidos,
         enviados,
         descarga_bytes_segundo: 0.0,
         subida_bytes_segundo: 0.0,
         detalles_interfaces,
         conexiones_tcp: Vec::new(),
+    }
+}
+
+/// Resume el tráfico de Ethernet y Wi-Fi conectados.
+/// Si Windows no confirma ninguna interfaz física, conserva el agregado total.
+pub fn aplicar_resumen_fisico(estadisticas: &mut EstadisticasRed) {
+    let mut recibidos_fisicos = 0_u64;
+    let mut enviados_fisicos = 0_u64;
+    let mut cantidad_fisicas = 0_usize;
+
+    let mut recibidos_totales = 0_u64;
+    let mut enviados_totales = 0_u64;
+
+    for interfaz in &estadisticas.detalles_interfaces {
+        recibidos_totales += interfaz.recibidos;
+        enviados_totales += interfaz.enviados;
+
+        let es_fisica = interfaz.tipo == "Ethernet" || interfaz.tipo == "Wi-Fi";
+        let esta_conectada = interfaz.estado == "Conectado";
+
+        if es_fisica && esta_conectada {
+            recibidos_fisicos += interfaz.recibidos;
+            enviados_fisicos += interfaz.enviados;
+            cantidad_fisicas += 1;
+        }
+    }
+
+    estadisticas.resumen_fisico_confirmado = cantidad_fisicas > 0;
+    estadisticas.interfaces_fisicas_activas = cantidad_fisicas;
+
+    if estadisticas.resumen_fisico_confirmado {
+        estadisticas.recibidos = recibidos_fisicos;
+        estadisticas.enviados = enviados_fisicos;
+    } else {
+        estadisticas.recibidos = recibidos_totales;
+        estadisticas.enviados = enviados_totales;
     }
 }
 
@@ -330,12 +370,23 @@ pub fn calcular_velocidades(
         return (0.0, 0.0);
     }
 
-    let recibidos = lectura_actual
-        .recibidos
-        .saturating_sub(lectura_anterior.recibidos);
-    let enviados = lectura_actual
-        .enviados
-        .saturating_sub(lectura_anterior.enviados);
-
-    (recibidos as f64 / segundos, enviados as f64 / segundos)
+    // Solo comparamos contadores de la misma interfaz presente en ambas lecturas.
+    let mut descarga = 0.;
+    let mut subida = 0.;
+    for actual in &lectura_actual.detalles_interfaces {
+        if lectura_actual.resumen_fisico_confirmado
+            && !(matches!(actual.tipo, "Ethernet" | "Wi-Fi") && actual.estado == "Conectado")
+        {
+            continue;
+        }
+        if let Some(previa) = lectura_anterior
+            .detalles_interfaces
+            .iter()
+            .find(|i| i.nombre == actual.nombre && i.estado == actual.estado)
+        {
+            descarga += actual.recibidos.saturating_sub(previa.recibidos) as f64;
+            subida += actual.enviados.saturating_sub(previa.enviados) as f64;
+        }
+    }
+    (descarga / segundos, subida / segundos)
 }

@@ -1,6 +1,6 @@
 [package]
 name = "PULZEH"
-version = "0.2.0"
+version = "0.5.0"
 edition = "2024"
 
 [dependencies]
@@ -15,3 +15,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
 ] }
+
+[profile.release]
+strip = true

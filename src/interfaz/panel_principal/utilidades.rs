@@ -119,6 +119,45 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
                 ),
                 16.,
             ));
+            ui.label(format!(
+                "Carpeta analizada: {} archivos · {} en total",
+                i.archivos,
+                formatear_bytes(i.bytes_totales)
+            ));
+            if i.bytes_totales > 0 {
+                let ancho = ui.available_width().max(1.);
+                for (nombre, bytes) in crate::sistema::utilidades::TIPOS_ARCHIVO
+                    .iter()
+                    .zip(i.por_tipo)
+                    .filter(|(_, bytes)| *bytes > 0)
+                {
+                    let proporcion = bytes as f32 / i.bytes_totales as f32;
+                    ui.horizontal(|ui| {
+                        ui.add_sized([110., 18.], egui::Label::new(*nombre));
+                        let (rect, _) = ui.allocate_exact_size(
+                            egui::vec2((ancho - 250.).max(60.), 9.),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().rect_filled(rect, 4., color_pista());
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                rect.min,
+                                egui::vec2(rect.width() * proporcion, rect.height()),
+                            ),
+                            4.,
+                            color_memoria(),
+                        );
+                        ui.add_sized(
+                            [110., 18.],
+                            egui::Label::new(format!(
+                                "{} · {:.1}%",
+                                formatear_bytes(bytes),
+                                proporcion * 100.
+                            )),
+                        );
+                    });
+                }
+            }
             for (tam, ruta) in &i.grandes {
                 ui.horizontal(|ui| {
                     if ui.button("Ver carpeta").clicked()

@@ -26,12 +26,47 @@ pub struct Utilidades {
     tarea: Option<JoinHandle<Result<Informe, String>>>,
     cancelar: Arc<AtomicBool>,
 }
+pub const TIPOS_ARCHIVO: [&str; 8] = [
+    "Documentos",
+    "Imágenes",
+    "Vídeos",
+    "Audio",
+    "Comprimidos",
+    "Instaladores",
+    "Código y datos",
+    "Otros",
+];
+
 #[derive(Default)]
 pub struct Informe {
     pub grandes: Vec<(u64, PathBuf)>,
     pub encontrados: usize,
     pub omitidos: usize,
     pub parcial: bool,
+    pub archivos: usize,
+    pub bytes_totales: u64,
+    pub por_tipo: [u64; 8],
+}
+
+fn clase_archivo(ruta: &std::path::Path) -> usize {
+    let ext = ruta
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "rtf" | "odt"
+        | "csv" => 0,
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "heic" | "svg"
+        | "psd" => 1,
+        "mp4" | "mkv" | "avi" | "mov" | "wmv" | "webm" | "flv" | "m4v" | "mpg" | "mpeg" => 2,
+        "mp3" | "wav" | "flac" | "aac" | "ogg" | "wma" | "m4a" => 3,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "iso" | "cab" => 4,
+        "exe" | "msi" | "msix" | "appx" | "dmg" => 5,
+        "rs" | "c" | "h" | "cpp" | "py" | "js" | "ts" | "json" | "xml" | "yaml" | "yml" | "sql"
+        | "db" | "dat" | "log" | "bin" => 6,
+        _ => 7,
+    }
 }
 impl Drop for Utilidades {
     fn drop(&mut self) {
@@ -127,11 +162,18 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
             } else {
                 i.omitidos += 1
             }
-        } else if m.is_file() && m.len() >= minimo {
-            i.encontrados += 1;
-            cola.push(Reverse((m.len(), e.path())));
-            if cola.len() > 100 {
-                cola.pop();
+        } else if m.is_file() {
+            i.archivos += 1;
+            i.bytes_totales = i.bytes_totales.saturating_add(m.len());
+            let ruta = e.path();
+            i.por_tipo[clase_archivo(&ruta)] =
+                i.por_tipo[clase_archivo(&ruta)].saturating_add(m.len());
+            if m.len() >= minimo {
+                i.encontrados += 1;
+                cola.push(Reverse((m.len(), ruta)));
+                if cola.len() > 100 {
+                    cola.pop();
+                }
             }
         }
     }
@@ -166,6 +208,13 @@ mod pruebas {
                 .unwrap()
                 .parcial
         );
+        let archivo = raiz.join("foto.JPG");
+        fs::write(&archivo, b"1234").unwrap();
+        let informe = buscar(raiz.clone(), 1_000, &AtomicBool::new(false)).unwrap();
+        assert_eq!(clase_archivo(&archivo), 1);
+        assert!(informe.por_tipo[1] >= 4);
+        assert_eq!(informe.archivos, 106);
+        fs::remove_file(&archivo).unwrap();
         for n in 0..105 {
             fs::remove_file(raiz.join(n.to_string())).unwrap();
         }

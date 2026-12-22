@@ -30,13 +30,14 @@ pub struct Archivo {
     pub elegido: bool,
 }
 
-pub const CATEGORIAS: [&str; 6] = [
+pub const CATEGORIAS: [&str; 7] = [
     "Caché y temporales",
     "Registros temporales",
     "Otros en Temp",
     "Volcados de errores",
     "Caché de DirectX",
     "Informes de Windows archivados",
+    "Caché de miniaturas",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,12 +46,14 @@ pub enum Origen {
     Volcados,
     DirectX,
     Informes,
+    Miniaturas,
 }
 impl Origen {
-    pub const TODOS: [Self; 4] = [
+    pub const TODOS: [Self; 5] = [
         Self::Volcados,
         Self::DirectX,
         Self::Informes,
+        Self::Miniaturas,
         Self::Temporal,
     ];
     // Solo carpetas concretas del perfil. No se aceptan rutas de la interfaz ni enlaces intermedios.
@@ -60,6 +63,7 @@ impl Origen {
             Self::Volcados => "CrashDumps",
             Self::DirectX => "D3DSCache",
             Self::Informes => r"Microsoft\Windows\WER\ReportArchive",
+            Self::Miniaturas => r"Microsoft\Windows\Explorer",
         };
         let perfil = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
         if !perfil.is_absolute() {
@@ -88,6 +92,14 @@ impl Origen {
             (Self::Volcados, "dmp" | "mdmp" | "hdmp") => Some(4),
             (Self::DirectX, "idx" | "val" | "bin" | "cache") => Some(5),
             (Self::Informes, "wer" | "dmp" | "hdmp" | "mdmp" | "xml" | "txt" | "cab") => Some(6),
+            (Self::Miniaturas, "db") => {
+                let nombre = ruta
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                (nombre.starts_with("thumbcache_") || nombre.starts_with("iconcache_")).then_some(7)
+            }
             _ => None,
         }
     }
@@ -395,6 +407,18 @@ mod pruebas {
         assert_eq!(
             Origen::DirectX.clasificar(std::path::Path::new("shader.idx")),
             Some(5)
+        );
+        assert_eq!(
+            Origen::Miniaturas.clasificar(std::path::Path::new("thumbcache_256.db")),
+            Some(7)
+        );
+        assert_eq!(
+            Origen::Miniaturas.clasificar(std::path::Path::new("iconcache_idx.db")),
+            Some(7)
+        );
+        assert_eq!(
+            Origen::Miniaturas.clasificar(std::path::Path::new("otra_cosa.db")),
+            None
         );
     }
     #[test]

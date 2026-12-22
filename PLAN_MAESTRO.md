@@ -70,8 +70,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Salvaguardas revisadas: `recortar`, prioridad y modo eficiencia exigen PID distinto del propio y del sistema, misma sesión, instante de creación coincidente y proceso no crítico (`IsProcessCritical`). Los handles se mantienen abiertos para no actuar sobre otro proceso que reutilice el PID y se cierran siempre.
 - [x] Modo eficiencia (EcoQoS) con `SetProcessInformation(ProcessPowerThrottling, EXECUTION_SPEED)`: consulta el estado previo con `GetProcessInformation`, lo restaura al desactivar o cerrar PULZEH y rechaza procesos protegidos o sin permisos. Botón en el detalle del proceso, incompatible mientras la prioridad esté reducida. Pruebas de rechazo de autocambio y cambio de instante de inicio añadidas.
 
-## FASE 6 — Limpieza profunda y almacenamiento ⏳
-- [ ] Evaluar/ampliar categorías seguras y análisis de almacenamiento.
+## FASE 6 — Limpieza profunda y almacenamiento ✅
+- [x] Nueva categoría segura "Caché de miniaturas" (`%LOCALAPPDATA%\Microsoft\Windows\Explorer`, solo `thumbcache_*.db` e `iconcache_*.db`), con validación de ruta, atributos, tamaño, fechas y enlaces antes de eliminar; los archivos en uso se omiten.
+- [x] Análisis de almacenamiento del perfil: el escaneo de solo lectura contabiliza archivos y bytes por tipo (documentos, imágenes, vídeos, audio, comprimidos, instaladores, código/datos y otros) y muestra barras de proporción reales junto a los archivos grandes. Pruebas de clasificación y composición añadidas: 25 superadas, 1 ignorada.
 
 ## FASE 7 — Internet y red ⏳
 - [ ] Mejorar diagnóstico DNS/latencia y consumo por aplicación dentro de lo verificable.

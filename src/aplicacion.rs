@@ -105,15 +105,14 @@ impl eframe::App for AplicacionPulzeh {
 
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
         if self.vista_actual == modelos::Vista::Hardware && self.inventario.is_none() {
-            let (emisor, rx) = std::sync::mpsc::channel();
             // Inventario estático (registro de Windows e IOCTL), una sola vez y
             // fuera del hilo gráfico. No lanza PowerShell ni consulta WMI.
-            std::thread::spawn(move || {
-                let graficos = sistema::hardware::resumen_graficos();
-                let discos = sistema::hardware::discos_fisicos();
-                let _ = emisor.send((graficos, discos));
-            });
-            self.inventario = Some(rx);
+            self.inventario = Some(sistema::trabajos::ejecutar(|| {
+                (
+                    sistema::hardware::resumen_graficos(),
+                    sistema::hardware::discos_fisicos(),
+                )
+            }));
         }
         let inventario = self.inventario.as_ref().and_then(|rx| match rx.try_recv() {
             Ok(datos) => Some(Some(datos)),

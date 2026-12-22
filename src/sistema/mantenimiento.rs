@@ -6,7 +6,7 @@ use std::{
         process::CommandExt,
     },
     path::PathBuf,
-    sync::mpsc::{self, Receiver},
+    sync::mpsc::{Receiver, TryRecvError},
     time::Instant,
 };
 use windows_sys::Win32::{
@@ -123,6 +123,8 @@ impl Archivo {
         {
             return false;
         }
+        // SAFETY: el handle pertenece al archivo abierto en modo exclusivo; las
+        // rutas se comprueban antes de marcar el archivo para eliminación.
         unsafe {
             let h = f.as_raw_handle();
             let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -171,18 +173,12 @@ pub struct Tareas {
     pub memoria: String,
 }
 
-fn ejecutar<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(f());
-    });
-    rx
-}
+use super::trabajos::ejecutar;
 
 fn recibir<T: Default>(canal: &mut Option<Receiver<T>>) -> Option<T> {
     let resultado = match canal.as_ref()?.try_recv() {
         Ok(v) => v,
-        Err(mpsc::TryRecvError::Empty) => return None,
+        Err(TryRecvError::Empty) => return None,
         Err(_) => T::default(),
     };
     *canal = None;
@@ -325,6 +321,7 @@ fn probar_conexion() -> String {
 
 // El recorte libera páginas residentes. Windows puede volver a cargarlas al instante.
 pub fn misma_sesion(pid: u32) -> bool {
+    // SAFETY: ProcessIdToSessionId solo lee el PID y escribe en variables locales.
     unsafe {
         let (mut sesion, mut mia) = (0, 0);
         if pid == std::process::id()
@@ -345,6 +342,8 @@ pub fn recortar(pid: u32, inicio: u64) -> Option<(u64, Option<u64>)> {
     if !misma_sesion(pid) {
         return None;
     }
+    // SAFETY: se validan sesión, PID e instante de creación antes de actuar y el
+    // handle se cierra siempre; las APIs reciben estructuras locales del tamaño correcto.
     unsafe {
         let h = OpenProcess(
             PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA | PROCESS_VM_READ,

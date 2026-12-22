@@ -55,10 +55,10 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
   - Hardware (30 s): PULZEH CPU 0,19 % / máx 2,34 % / p95 1,17 %; WS 113,2 MB; Priv 99,5 MB; hilos 17; handles 418. SYS 3,4 % / 9,2 %.
   - Cambios repetidos de vista: PULZEH CPU 0,17 % / máx 2,34 %; SYS 2,8 % / 5,8 %; sin procesos auxiliares nuevos.
 
-## FASE 3 — Arquitectura, estabilidad y concurrencia ⏳
+## FASE 3 — Arquitectura, estabilidad y concurrencia ✅
 - [x] Nuevos módulos `sistema/hardware.rs`, `sistema/sensores.rs` y `sistema/energia.rs` (nativos y testeables).
-- [ ] Revisar canal de muestreo, cancelación y límites de trabajadores.
-- [ ] `unsafe` documentado con comentarios de seguridad.
+- [x] Cola compartida `sistema/trabajos.rs` con 3 trabajadores fijos y resultado por canal: limpieza, impulso de RAM, diagnóstico de red, planes de energía, escaneo de temporales e inventario de hardware ya no crean un hilo por operación. Los canales de muestreo siguen acotados a 1 y las pantallas evitan duplicar trabajos; al cerrar la app los hilos de monitorización y GPU terminan al cerrarse sus canales.
+- [x] Todos los bloques `unsafe` (hardware, sensores de energía, red, rendimiento, mantenimiento) llevan comentario `SAFETY` con la justificación de validez, tamaños y liberación de recursos. Pruebas nuevas de la cola de trabajos: 21 superadas, 1 ignorada (`auxiliar_ram`).
 
 ## FASE 4 — Monitorización y precisión de datos ⏳
 - [ ] Hardware: CPU, núcleos, RAM, GPU nativa, volúmenes, discos físicos (tipo, capacidad, temperatura, salud si Windows la informa).

@@ -141,6 +141,7 @@ fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>) {
 
     let mut bytes_necesarios = 0u32;
     let familia = windows_sys::Win32::Networking::WinSock::AF_INET6 as u32;
+    // SAFETY: la primera llamada con puntero nulo solo consulta el tamaño.
     let resultado = unsafe {
         GetExtendedTcpTable(
             std::ptr::null_mut(),
@@ -156,6 +157,7 @@ fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>) {
     }
 
     let mut buffer = vec![0u64; (bytes_necesarios as usize).div_ceil(size_of::<u64>())];
+    // SAFETY: el búfer se alinea a u64 y tiene al menos los bytes solicitados.
     let resultado = unsafe {
         GetExtendedTcpTable(
             buffer.as_mut_ptr().cast::<c_void>(),
@@ -171,6 +173,7 @@ fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>) {
     }
 
     let tabla = buffer.as_ptr().cast::<MIB_TCP6TABLE_OWNER_PID>();
+    // SAFETY: la API rellenó la cabecera y `dwNumEntries` filas dentro del búfer.
     let filas = unsafe {
         let cantidad = (*tabla).dwNumEntries as usize;
         let inicio: *const MIB_TCP6ROW_OWNER_PID = std::ptr::addr_of!((*tabla).table).cast();
@@ -200,6 +203,7 @@ fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>) {
     };
 
     let mut bytes_necesarios = 0u32;
+    // SAFETY: la primera llamada con puntero nulo solo consulta el tamaño.
     let resultado = unsafe {
         GetExtendedTcpTable(
             std::ptr::null_mut(),
@@ -215,6 +219,7 @@ fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>) {
     }
 
     let mut buffer = vec![0u64; (bytes_necesarios as usize).div_ceil(size_of::<u64>())];
+    // SAFETY: el búfer se alinea a u64 y tiene al menos los bytes solicitados.
     let resultado = unsafe {
         GetExtendedTcpTable(
             buffer.as_mut_ptr().cast::<c_void>(),
@@ -230,6 +235,7 @@ fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>) {
     }
 
     let tabla = buffer.as_ptr().cast::<MIB_TCPTABLE_OWNER_PID>();
+    // SAFETY: la API rellenó la cabecera y `dwNumEntries` filas dentro del búfer.
     let filas = unsafe {
         let cantidad = (*tabla).dwNumEntries as usize;
         let inicio: *const MIB_TCPROW_OWNER_PID = std::ptr::addr_of!((*tabla).table).cast();
@@ -274,11 +280,13 @@ pub fn enriquecer_desde_windows(estadisticas: &mut EstadisticasRed) {
     use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusUp, MediaConnectStateConnected};
 
     let mut tabla: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    // La API asigna la tabla; se libera abajo con FreeMibTable.
+    // SAFETY: la API asigna la tabla y solo se accede si devolvió éxito y un
+    // puntero no nulo; se libera abajo con FreeMibTable.
     if unsafe { GetIfTable2(&mut tabla) } != 0 || tabla.is_null() {
         return;
     }
 
+    // SAFETY: la tabla contiene `NumEntries` filas contiguas hasta liberarla.
     let filas = unsafe {
         let cantidad = (*tabla).NumEntries as usize;
         let inicio: *const MIB_IF_ROW2 = std::ptr::addr_of!((*tabla).Table).cast();
@@ -321,6 +329,7 @@ pub fn enriquecer_desde_windows(estadisticas: &mut EstadisticasRed) {
         }
     }
 
+    // SAFETY: `tabla` la asignó GetIfTable2 y no se volvió a usar tras liberarla.
     unsafe { FreeMibTable(tabla.cast()) };
 }
 

@@ -25,7 +25,8 @@ pub struct Bateria {
 
 fn estado_sistema() -> Option<SYSTEM_BATTERY_STATE> {
     let mut estado = SYSTEM_BATTERY_STATE::default();
-    // Windows escribe una estructura fija en el búfer local.
+    // SAFETY: el búfer apunta a una estructura local del tamaño exacto que
+    // Windows espera para SystemBatteryState y no se comparte entre hilos.
     let resultado = unsafe {
         CallNtPowerInformation(
             SystemBatteryState,
@@ -58,7 +59,8 @@ pub fn bateria() -> Option<Bateria> {
     }
     let estado = estado_sistema()?;
     let mut energia = SYSTEM_POWER_STATUS::default();
-    // En Windows escribe una estructura local de tamaño fijo.
+    // SAFETY: `energia` es una estructura local válida del tipo exacto que
+    // exige GetSystemPowerStatus; Windows solo escribe en ella.
     let ok = unsafe { GetSystemPowerStatus(&mut energia) } != 0;
     let porcentaje = ok
         .then_some(energia.BatteryLifePercent)

@@ -65,6 +65,8 @@ fn cadena_registro(clave: HKEY, nombre: &str) -> Option<String> {
     let mut bytes = 0u32;
     // Primera llamada: consulta el tamaño. Con un límite razonable evitamos
     // reservar memoria arbitraria si el registro devuelve un valor corrupto.
+    // SAFETY: la clave procede de RegOpenKeyExW y el nombre es una cadena UTF-16
+    // terminada en cero; la primera llamada solo consulta el tamaño del valor.
     let estado = unsafe {
         RegQueryValueExW(
             clave,
@@ -79,6 +81,7 @@ fn cadena_registro(clave: HKEY, nombre: &str) -> Option<String> {
         return None;
     }
     let mut datos = vec![0u8; bytes as usize];
+    // SAFETY: `datos` tiene exactamente `bytes` bytes y permanece vivo durante la llamada.
     let estado = unsafe {
         RegQueryValueExW(
             clave,
@@ -123,6 +126,7 @@ pub fn graficos() -> Vec<Grafico> {
     let ruta =
         ancho(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
     let mut clase: HKEY = null_mut();
+    // SAFETY: la ruta es una cadena UTF-16 terminada en cero y `clase` es local.
     let estado = unsafe {
         RegOpenKeyExW(
             HKEY_LOCAL_MACHINE,
@@ -139,6 +143,7 @@ pub fn graficos() -> Vec<Grafico> {
     loop {
         let mut nombre = [0u16; 256];
         let mut largo = nombre.len() as u32;
+        // SAFETY: `clase` está abierta y el búfer de nombre se pasa con su longitud.
         let estado = unsafe {
             RegEnumKeyExW(
                 clase,
@@ -160,6 +165,7 @@ pub fn graficos() -> Vec<Grafico> {
         }
         let subclave = String::from_utf16_lossy(&nombre[..largo as usize]);
         let mut clave: HKEY = null_mut();
+        // SAFETY: la subclave se construye a partir del nombre que devolvió Windows.
         if unsafe {
             RegOpenKeyExW(
                 clase,
@@ -184,8 +190,10 @@ pub fn graficos() -> Vec<Grafico> {
                 salida.push(grafico);
             }
         }
+        // SAFETY: `clave` se abrió correctamente en esta iteración.
         unsafe { RegCloseKey(clave) };
     }
+    // SAFETY: `clase` se abrió al comienzo de la función y no se cierra antes.
     unsafe { RegCloseKey(clase) };
     salida
 }
@@ -208,6 +216,8 @@ fn abrir_disco(indice: u32) -> Option<HANDLE> {
     // Solicitamos solo atributos: Windows permite consultar propiedades y
     // capacidad sin permisos de administrador y sin abrir el volumen para
     // lectura de datos.
+    // SAFETY: la ruta es UTF-16 terminada en cero; el handle devuelto se valida
+    // y lo cierra `consultar_disco` en todas las salidas.
     let h = unsafe {
         CreateFileW(
             ruta.as_ptr(),
@@ -233,8 +243,8 @@ fn consultar_propiedad(dispositivo: HANDLE, id: i32, salida: &mut [u8]) -> bool 
         ..Default::default()
     };
     let mut devueltos = 0u32;
-    // Windows rellena la salida con una estructura de tamaño variable; el
-    // búfer lo aporta el llamador con capacidad suficiente.
+    // SAFETY: Windows rellena la salida con una estructura de tamaño variable y
+    // el búfer lo aporta el llamador con la capacidad indicada por `salida.len()`.
     let ok = unsafe {
         DeviceIoControl(
             dispositivo,
@@ -292,13 +302,16 @@ fn leer_temperatura(dispositivo: HANDLE) -> Option<f64> {
     if !consultar_propiedad(dispositivo, StorageDeviceTemperatureProperty, &mut bufer) {
         return None;
     }
-    // La cabecera es estable y `InfoCount` indica cuántas entradas siguen.
+    // SAFETY: el búfer tiene 512 bytes y proviene de una consulta exitosa; la
+    // lectura no alineada es válida porque el búfer está vivo y la cabecera cabe.
     let cabecera = unsafe {
         std::ptr::read_unaligned(bufer.as_ptr().cast::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>())
     };
     if cabecera.InfoCount == 0 || bufer.len() < size_of::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>() {
         return None;
     }
+    // SAFETY: el desplazamiento apunta a la primera entrada dentro de los 512
+    // bytes del búfer y `STORAGE_TEMPERATURE_DATA_DESCRIPTOR` incluye una entrada.
     let info = unsafe {
         std::ptr::read_unaligned(
             bufer
@@ -320,6 +333,7 @@ fn leer_temperatura(dispositivo: HANDLE) -> Option<f64> {
 fn leer_salud(dispositivo: HANDLE) -> Option<String> {
     let mut datos = STORAGE_PREDICT_FAILURE::default();
     let mut devueltos = 0u32;
+    // SAFETY: el handle de disco está abierto y la salida tiene el tamaño exacto.
     let ok = unsafe {
         DeviceIoControl(
             dispositivo,
@@ -345,6 +359,7 @@ fn leer_salud(dispositivo: HANDLE) -> Option<String> {
 fn leer_tamano(dispositivo: HANDLE) -> Option<u64> {
     let mut datos = GET_LENGTH_INFORMATION::default();
     let mut devueltos = 0u32;
+    // SAFETY: el handle de disco está abierto y la salida tiene el tamaño exacto.
     let ok = unsafe {
         DeviceIoControl(
             dispositivo,
@@ -368,6 +383,8 @@ fn leer_tamano(dispositivo: HANDLE) -> Option<u64> {
         ..Default::default()
     };
     let mut devueltos = 0u32;
+    // SAFETY: la estructura de capacidad se inicializa con versión y tamaño y
+    // la salida apunta a una variable local del tipo exacto.
     let ok = unsafe {
         DeviceIoControl(
             dispositivo,
@@ -395,6 +412,8 @@ fn consultar_disco(indice: u32) -> Option<DiscoFisico> {
         if !consultar_propiedad(dispositivo, StorageDeviceProperty, &mut descripcion) {
             return None;
         }
+        // SAFETY: el búfer tiene 1024 bytes y la consulta fue exitosa; la
+        // cabecera cabe y se lee sin exigir alineación.
         let cabecera = unsafe {
             std::ptr::read_unaligned(descripcion.as_ptr().cast::<STORAGE_DEVICE_DESCRIPTOR>())
         };
@@ -415,6 +434,8 @@ fn consultar_disco(indice: u32) -> Option<DiscoFisico> {
             &mut penalizacion,
         ) && penalizacion.len() >= size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()
         {
+            // SAFETY: se comprobó el tamaño del búfer y la lectura no alineada
+            // de una estructura local viva es válida.
             let descriptor = unsafe {
                 std::ptr::read_unaligned(
                     penalizacion
@@ -441,6 +462,7 @@ fn consultar_disco(indice: u32) -> Option<DiscoFisico> {
             salud: leer_salud(dispositivo),
         })
     })();
+    // SAFETY: `dispositivo` se abrió en `abrir_disco` y solo se cierra aquí.
     unsafe { windows_sys::Win32::Foundation::CloseHandle(dispositivo) };
     resultado
 }

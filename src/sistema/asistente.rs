@@ -1,3 +1,4 @@
+use super::trabajos::ejecutar;
 use std::{
     os::windows::process::CommandExt,
     process::Command,
@@ -52,31 +53,25 @@ impl Asistente {
         if self.pendiente.is_some() {
             return;
         }
-        let (tx, rx) = mpsc::channel();
-        self.pendiente = Some(rx);
-        self.mensaje = "Consultando Windows…".into();
         let esperado = self.activo.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(consultar(plan.as_deref(), &esperado));
-        });
+        self.pendiente = Some(ejecutar(move || consultar(plan.as_deref(), &esperado)));
+        self.mensaje = "Consultando Windows…".into();
     }
     pub fn analizar(&mut self) {
         if self.escaneo.is_some() || self.tareas.borrando.is_some() {
             return;
         }
-        let (tx, rx) = mpsc::channel();
         self.tareas.confirmar = false;
         self.tareas.pagina = 0;
         self.temporales = None;
         self.tareas.buscar.clear();
         self.tareas.categoria = 0;
         let dias = self.dias.max(1);
-        self.escaneo = Some(rx);
-        std::thread::spawn(move || {
+        self.escaneo = Some(ejecutar(move || {
             let mut t = temporales(dias);
             t.lista.sort_unstable_by_key(|v| std::cmp::Reverse(v.bytes));
-            let _ = tx.send(t);
-        });
+            t
+        }));
     }
 
     pub fn recibir(&mut self) {

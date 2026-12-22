@@ -17,6 +17,8 @@ impl Prioridad {
             return Err("Selecciona otra aplicación".into());
         }
         // Abrimos solo con permisos de consulta y ajuste de prioridad.
+        // SAFETY: los identificadores y estructuras locales se pasan con su
+        // tamaño y tipo correctos; el handle se cierra en todas las ramas o en Drop.
         unsafe {
             let proceso = OpenProcess(
                 PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION,
@@ -54,6 +56,7 @@ impl Prioridad {
         }
     }
     pub fn restaurar(&self) -> bool {
+        // SAFETY: `self.proceso` se mantiene abierto mientras vive `Prioridad`.
         unsafe {
             GetPriorityClass(self.proceso) != BELOW_NORMAL_PRIORITY_CLASS
                 || SetPriorityClass(self.proceso, NORMAL_PRIORITY_CLASS) != 0
@@ -63,6 +66,7 @@ impl Prioridad {
 impl Drop for Prioridad {
     fn drop(&mut self) {
         self.restaurar();
+        // SAFETY: el handle se abrió en `reducir` y solo se cierra aquí una vez.
         unsafe {
             CloseHandle(self.proceso);
         }
@@ -73,6 +77,7 @@ impl Drop for Prioridad {
 struct Consulta(PDH_HQUERY);
 impl Drop for Consulta {
     fn drop(&mut self) {
+        // SAFETY: la consulta se creó con PdhOpenQueryW y pertenece a esta estructura.
         unsafe {
             PdhCloseQuery(self.0);
         }
@@ -94,6 +99,8 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let pausar = Arc::new(AtomicBool::new(false));
     let bandera = Arc::clone(&pausar);
+    // SAFETY: todas las llamadas PDH usan handles devueltos por la API, punteros
+    // locales válidos y cadenas UTF-16 terminadas en cero; `Consulta` los libera.
     std::thread::spawn(move || unsafe {
         let mut q = null_mut();
         if PdhOpenQueryW(null(), 0, &mut q) != 0 {
@@ -135,7 +142,8 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
 
 fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<f32> {
     let (mut bytes, mut cantidad) = (0, 0);
-    // PDH escribe registros y cadenas en un único bloque alineado.
+    // SAFETY: PDH escribe registros y cadenas en un único bloque alineado en
+    // `memoria`, cuyo tamaño se consultó antes con PDH_MORE_DATA y se respeta.
     unsafe {
         if PdhGetFormattedCounterArrayW(
             contador,

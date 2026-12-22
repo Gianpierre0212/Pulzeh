@@ -14,6 +14,8 @@ pub mod mantenimiento;
 
 pub mod sensores;
 
+pub mod trabajos;
+
 pub mod muestreo;
 
 pub mod utilidades;

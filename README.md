@@ -6,6 +6,12 @@ Monitor local de rendimiento para Windows 10 y 11 de 64 bits, desarrollado en Ru
 
 Desde la carpeta del proyecto con Rust MSVC x64 y el SDK de Windows 10/11 instaladas, ejecuta `cargo run --release --locked`. El ejecutable queda en `target/release/PULZEH.exe`.
 
+## Almacenamiento y herramientas
+
+**Almacenamiento** muestra las unidades y permite buscar archivos grandes en las carpetas locales del perfil. El análisis consulta metadatos, omite enlaces y archivos sin conexión y conserva hasta 100 resultados. Se detiene al salir de la vista, alcanzar 100 000 entradas o superar 15 segundos entre consultas. Las carpetas redirigidas pueden no estar disponibles. **Ver carpeta** abre el Explorador sin eliminar archivos.
+
+**Herramientas** muestra la alimentación del equipo y abre paneles de Windows para administrar el inicio, las aplicaciones, la seguridad, las actualizaciones y la conectividad. Las opciones disponibles dependen de Windows.
+
 ## Asistente local
 
 En Inicio, pulsa **Iniciar revisión**. Las medias corresponden a cinco muestras de CPU y RAM. El espacio libre se consulta al terminar. **Volver a medir** compara las medias en puntos porcentuales. Otras aplicaciones pueden influir en el resultado.

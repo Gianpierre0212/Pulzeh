@@ -1,5 +1,6 @@
 #[derive(Default)]
 pub struct Centro {
+    pub utilidades: crate::sistema::utilidades::Utilidades,
     pub tabla: TablaProcesos,
     pub asistente: crate::sistema::asistente::Asistente,
     pub prioridad: Option<crate::sistema::rendimiento::Prioridad>,
@@ -89,6 +90,8 @@ pub enum Vista {
     Dashboard,
     Hardware,
     Procesos,
+    Espacio,
+    Utilidades,
     Centro,
 }
 

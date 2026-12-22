@@ -9,3 +9,5 @@ pub mod asistente;
 pub mod mantenimiento;
 
 pub mod muestreo;
+
+pub mod utilidades;

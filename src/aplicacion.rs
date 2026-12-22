@@ -301,6 +301,10 @@ impl eframe::App for AplicacionPulzeh {
                 self.ultima_actualizacion_hardware =
                     Instant::now() - std::time::Duration::from_secs(4);
             }
+            if nueva_vista != self.vista_actual {
+                self.centro.utilidades = Default::default();
+                self.actualizar_disco |= nueva_vista == modelos::Vista::Espacio;
+            }
             self.vista_actual = nueva_vista;
             contexto.request_repaint();
         }

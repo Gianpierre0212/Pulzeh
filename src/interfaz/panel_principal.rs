@@ -7,6 +7,7 @@ const ESPACIADO_SECCION: f32 = 10.0;
 
 #[derive(Clone, Copy)]
 enum Icono {
+    Caja,
     Disco,
     Termometro,
     Lista,
@@ -69,106 +70,97 @@ pub fn mostrar(
                 }),
         )
         .show(contexto, |ui| {
-            ui.vertical(|ui| {
-                ui.add_space(8.0);
-                ui.vertical_centered(|ui| {
-                    // El PNG es transparente. El tinte conserva su alfa y da contraste al texto claro.
-                    let tinta = super::estilos::tono([255, 255, 255], [18, 106, 125]);
-                    ui.add_space(6.);
-                    ui.add(
-                        egui::Image::new(logo_pulzeh)
-                            .tint(tinta)
-                            .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
-                    );
-                    ui.add_space(3.);
-                    ui.label(
-                        egui::RichText::new("CONTROL DEL SISTEMA")
-                            .size(10.0)
-                            .strong()
-                            .color(super::estilos::color_secundario()),
-                    );
+            // Reservamos el pie antes de medir el menú, incluso en ventanas bajas.
+            let alto = ui.available_height();
+            let compacto = alto < 670.;
+            let menu = (alto - 77.).max(1.);
+            egui::ScrollArea::vertical()
+                .id_salt("menu")
+                .max_height(menu)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    if !compacto {
+                        ui.add_space(8.0);
+                        ui.vertical_centered(|ui| {
+                            // El PNG es transparente. El tinte conserva su alfa y da contraste al texto claro.
+                            let tinta = super::estilos::tono([255, 255, 255], [18, 106, 125]);
+                            ui.add_space(6.);
+                            ui.add(
+                                egui::Image::new(logo_pulzeh)
+                                    .tint(tinta)
+                                    .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
+                            );
+                            ui.add_space(3.);
+                            ui.label(
+                                egui::RichText::new("CONTROL DEL SISTEMA")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(super::estilos::color_secundario()),
+                            );
+                        });
+                    } else {
+                        ui.label(titular("PULZEH", 20.).color(super::estilos::color_acento()));
+                    }
+                    ui.add_space(10.);
+                    ui.spacing_mut().item_spacing.y = if compacto { 4. } else { 8. };
+                    for (vista, icono, titulo) in [
+                        (Vista::Inicio, Icono::Resumen, "Inicio"),
+                        (Vista::Dashboard, Icono::Procesos, "Rendimiento"),
+                        (Vista::Hardware, Icono::Hardware, "Hardware"),
+                        (Vista::Procesos, Icono::Lista, "Procesos"),
+                        (Vista::Espacio, Icono::Disco, "Almacenamiento"),
+                        (Vista::Utilidades, Icono::Caja, "Herramientas"),
+                        (Vista::Centro, Icono::Brillo, "Preferencias"),
+                    ] {
+                        if boton_navegacion(ui, icono, titulo, vista_actual == vista) {
+                            nueva_vista = Some(vista);
+                        }
+                    }
+                    if centro.alto {
+                        ui.colored_label(super::estilos::color_coral(), "Alerta de consumo");
+                    }
                 });
-
-                ui.add_space(12.0);
-                ui.label(
-                    egui::RichText::new("MENÚ PRINCIPAL")
-                        .small()
-                        .strong()
-                        .color(super::estilos::color_secundario()),
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                use super::estilos::*;
+                let (r, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 60.),
+                    egui::Sense::hover(),
                 );
-                ui.add_space(12.0);
-
-                if boton_navegacion(ui, Icono::Resumen, "Inicio", vista_actual == Vista::Inicio) {
-                    nueva_vista = Some(Vista::Inicio);
-                }
-                if boton_navegacion(
-                    ui,
-                    Icono::Procesos,
-                    "Rendimiento",
-                    vista_actual == Vista::Dashboard,
-                ) {
-                    nueva_vista = Some(Vista::Dashboard);
-                }
-                ui.add_space(7.0);
-                if boton_navegacion(
-                    ui,
-                    Icono::Hardware,
-                    "Hardware",
-                    vista_actual == Vista::Hardware,
-                ) {
-                    nueva_vista = Some(Vista::Hardware);
-                }
-                ui.add_space(7.0);
-                if boton_navegacion(
-                    ui,
-                    Icono::Lista,
-                    "Procesos",
-                    vista_actual == Vista::Procesos,
-                ) {
-                    nueva_vista = Some(Vista::Procesos);
-                }
-
-                ui.add_space(7.);
-                if boton_navegacion(
-                    ui,
-                    Icono::Brillo,
-                    "Preferencias",
-                    vista_actual == Vista::Centro,
-                ) {
-                    nueva_vista = Some(Vista::Centro);
-                }
-                if centro.alto {
-                    ui.colored_label(
-                        super::componentes::color_nombre_estado("Atención"),
-                        "Alerta de consumo",
-                    );
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.separator();
-                    ui.add_space(9.0);
-                    ui.label(
-                        egui::RichText::new(concat!("Versión ", env!("CARGO_PKG_VERSION")))
-                            .small()
-                            .color(super::estilos::color_secundario()),
-                    );
-                    ui.horizontal(|ui| {
-                        ui.painter().circle_filled(
-                            ui.cursor().min + egui::vec2(4.0, 9.0),
-                            3.0,
-                            super::componentes::color_nombre_estado("Normal"),
-                        );
-                        ui.add_space(15.0);
-                        ui.label(
-                            egui::RichText::new(if centro.ahorro {
-                                "AHORRO  ·  3 s"
-                            } else {
-                                "EN VIVO  ·  1 s"
-                            })
-                            .small()
-                            .color(super::estilos::color_secundario()),
-                        );
-                    });
-                });
+                let p = ui.painter();
+                p.rect_filled(r, 13., color_superficie_suave());
+                let color = if centro.ahorro {
+                    color_ambar()
+                } else {
+                    color_acento()
+                };
+                let punto = r.min + egui::vec2(16., 19.);
+                p.circle_filled(punto, 7., color.gamma_multiply(0.15));
+                p.circle_filled(punto, 3.5, color);
+                p.text(
+                    punto + egui::vec2(13., 0.),
+                    egui::Align2::LEFT_CENTER,
+                    if centro.ahorro { "Ahorro" } else { "En vivo" },
+                    egui::FontId::proportional(15.),
+                    color,
+                );
+                p.text(
+                    r.right_top() + egui::vec2(-12., 19.),
+                    egui::Align2::RIGHT_CENTER,
+                    if centro.ahorro {
+                        "Cada 3 s"
+                    } else {
+                        "Cada 1 s"
+                    },
+                    egui::FontId::proportional(12.),
+                    color_secundario(),
+                );
+                p.text(
+                    r.min + egui::vec2(12., 42.),
+                    egui::Align2::LEFT_CENTER,
+                    concat!("PULZEH   /   v", env!("CARGO_PKG_VERSION")),
+                    egui::FontId::proportional(12.),
+                    color_secundario(),
+                );
             });
         });
 
@@ -193,6 +185,12 @@ pub fn mostrar(
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             match vista_actual {
+                                Vista::Espacio => {
+                                    utilidades::espacio(ui, &mut centro.utilidades, discos)
+                                }
+                                Vista::Utilidades => {
+                                    utilidades::caja(ui, &mut centro.utilidades, &centro.ultima)
+                                }
                                 Vista::Inicio => {
                                     nueva_vista = nueva_vista.or_else(|| {
                                         inicio(
@@ -264,6 +262,7 @@ pub fn mostrar(
 }
 
 mod inicio;
+mod utilidades;
 use inicio::{inicio, titular};
 fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado: bool) -> bool {
     let (rectangulo, respuesta) =
@@ -274,6 +273,8 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
 
     let acento = match icono {
         Icono::Hardware => super::estilos::color_memoria(),
+        Icono::Disco => super::estilos::color_ambar(),
+        Icono::Caja => super::estilos::color_rosa(),
         Icono::Lista => super::estilos::color_coral(),
         Icono::Brillo => super::estilos::color_violeta(),
         _ => super::estilos::color_acento(),
@@ -310,12 +311,12 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
         super::estilos::color_secundario()
     };
     let rectangulo_icono = egui::Rect::from_center_size(
-        egui::pos2(rectangulo.left() + 30.0, rectangulo.center().y),
+        egui::pos2(rectangulo.left() + 23.0, rectangulo.center().y),
         egui::vec2(23.0, 23.0),
     );
     pintar_icono(pintor, rectangulo_icono, icono, color_icono);
     pintor.text(
-        egui::pos2(rectangulo.left() + 54.0, rectangulo.center().y),
+        egui::pos2(rectangulo.left() + 42.0, rectangulo.center().y),
         egui::Align2::LEFT_CENTER,
         titulo,
         egui::FontId::proportional(15.0),
@@ -341,6 +342,21 @@ fn pintar_icono(pintor: &egui::Painter, rect: egui::Rect, icono: Icono, color: e
     let trazo = egui::Stroke::new((ancho * 0.065).max(1.5), color);
 
     match icono {
+        Icono::Caja => {
+            for x in [-0.22, 0.22] {
+                for y in [-0.22, 0.22] {
+                    pintor.rect_stroke(
+                        egui::Rect::from_center_size(
+                            centro + egui::vec2(x, y) * ancho,
+                            egui::Vec2::splat(ancho * 0.32),
+                        ),
+                        2.,
+                        trazo,
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+        }
         Icono::Lista => {
             for fila in [-0.29, 0., 0.29] {
                 let c = centro + egui::vec2(0., fila * ancho);
@@ -698,6 +714,8 @@ fn mostrar_cabecera_dashboard(
 fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
     use super::estilos::*;
     let (icono, color) = match titulo {
+        "Almacenamiento" => (Icono::Disco, color_ambar()),
+        "Herramientas" => (Icono::Caja, color_rosa()),
         "Hardware" => (Icono::Hardware, color_memoria()),
         "Aplicaciones y procesos" => (Icono::Lista, super::estilos::color_coral()),
         "Preferencias y actividad" => (Icono::Brillo, super::estilos::color_violeta()),

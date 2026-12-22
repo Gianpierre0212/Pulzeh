@@ -14,6 +14,7 @@ pub struct Revision {
 
 #[derive(Default)]
 pub struct Asistente {
+    pub tareas: super::mantenimiento::Tareas,
     pub temporales: Option<Temporales>,
     pub escaneo: Option<Receiver<Temporales>>,
 
@@ -69,13 +70,17 @@ impl Asistente {
         });
     }
     pub fn analizar(&mut self) {
-        if self.escaneo.is_some() {
+        if self.escaneo.is_some() || self.tareas.borrando.is_some() {
             return;
         }
         let (tx, rx) = mpsc::channel();
+        self.tareas.confirmar = false;
+        self.tareas.pagina = 0;
         self.escaneo = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(temporales());
+            let mut t = temporales();
+            t.lista.sort_unstable_by_key(|v| std::cmp::Reverse(v.bytes));
+            let _ = tx.send(t);
         });
     }
 
@@ -181,6 +186,7 @@ fn consultar(destino: Option<&str>, esperado: &str) -> Result<Planes, String> {
 
 #[derive(Default)]
 pub struct Temporales {
+    pub lista: Vec<super::mantenimiento::Archivo>,
     pub bytes: u64,
     pub archivos: u64,
     pub omitidos: u64,
@@ -191,7 +197,12 @@ pub struct Temporales {
 fn temporales() -> Temporales {
     use std::os::windows::fs::MetadataExt;
     let mut datos = Temporales::default();
-    let mut pendientes = vec![std::env::temp_dir()];
+    let Some(base) = super::mantenimiento::raiz() else {
+        datos.parcial = true;
+        datos.omitidos = 1;
+        return datos;
+    };
+    let mut pendientes = vec![base];
     let mut entradas = 0;
     let inicio = std::time::Instant::now();
     while let Some(ruta) = pendientes.pop() {
@@ -230,6 +241,13 @@ fn temporales() -> Temporales {
             {
                 datos.bytes = datos.bytes.saturating_add(meta.len());
                 datos.archivos += 1;
+                datos.lista.push(super::mantenimiento::Archivo {
+                    ruta: archivo.path(),
+                    bytes: meta.len(),
+                    fecha: meta.last_write_time(),
+                    creacion: meta.creation_time(),
+                    elegido: false,
+                });
             }
         }
     }

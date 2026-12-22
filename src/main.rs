@@ -19,7 +19,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "PULZEH — Monitor de rendimiento del sistema",
+        "PULZEH — Asistente de rendimiento y mantenimiento",
         options,
         Box::new(|contexto_creacion| {
             interfaz::estilos::cargar_fuente_sistema(&contexto_creacion.egui_ctx);

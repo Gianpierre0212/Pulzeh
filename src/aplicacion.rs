@@ -112,12 +112,20 @@ impl eframe::App for AplicacionPulzeh {
         }
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
         self.centro.asistente.recibir();
+        let termico = self.vista_actual == modelos::Vista::Hardware
+            || (self.vista_actual == modelos::Vista::Inicio && self.centro.asistente.tema == 6);
+        if self.centro.asistente.tareas.actualizar(termico) {
+            self.centro.asistente.temporales = None;
+            self.centro.asistente.analizar();
+        }
+        let tareas = &self.centro.asistente.tareas;
+        if tareas.borrando.is_some() || tareas.red.is_some() || tareas.consulta.is_some() {
+            contexto.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         if self.centro.asistente.pendiente.is_some() || self.centro.asistente.escaneo.is_some() {
             contexto.request_repaint_after(std::time::Duration::from_millis(150));
         }
-        if self.vista_actual == modelos::Vista::Hardware
-            && self.ultima_actualizacion_hardware.elapsed().as_secs() >= intervalo
-        {
+        if termico && self.ultima_actualizacion_hardware.elapsed().as_secs() >= intervalo {
             self.sistema.refresh_cpu_frequency();
             self.discos.refresh(true);
             self.componentes.refresh(true);
@@ -222,8 +230,8 @@ impl eframe::App for AplicacionPulzeh {
 
         // sysinfo entrega la memoria en bytes.
         // Convertimos los valores a gigabytes para mostrarlos correctamente.
-        let memoria_total_gb = memoria_total as f32 / 1_073_741_824.0;
-        let memoria_usada_gb = memoria_usada as f32 / 1_073_741_824.0;
+        let memoria_total_gb = memoria_total as f32 / 1_000_000_000.0;
+        let memoria_usada_gb = memoria_usada as f32 / 1_000_000_000.0;
 
         let nombre_sistema = System::name().unwrap_or_else(|| "No disponible".to_string());
         let version_sistema = System::os_version().unwrap_or_else(|| "No disponible".to_string());

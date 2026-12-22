@@ -181,6 +181,7 @@ pub fn mostrar(
                                 historial_cpu,
                                 historial_memoria,
                                 filtro_procesos,
+                                componentes,
                             )
                         });
                     }
@@ -530,7 +531,7 @@ fn mostrar_dashboard(
             Icono::Memoria,
             "Memoria RAM",
             porcentaje_memoria,
-            &format!("Usada: {memoria_usada_gb:.2} GiB / {memoria_total_gb:.2} GiB"),
+            &format!("Usada: {memoria_usada_gb:.2} GB / {memoria_total_gb:.2} GB"),
             estado_memoria,
             super::estilos::color_memoria(),
             false,
@@ -831,8 +832,8 @@ fn mostrar_hardware(
         tarjeta_detalle(
             &mut columnas[1],
             "MEMORIA RAM",
-            &format!("{memoria_total_gb:.2} GiB detectados"),
-            &format!("En uso: {memoria_usada_gb:.2} GiB"),
+            &format!("{memoria_total_gb:.2} GB detectados"),
+            &format!("En uso: {memoria_usada_gb:.2} GB"),
             super::estilos::color_memoria(),
         );
     });
@@ -958,41 +959,8 @@ fn mostrar_hardware(
         }
     }
     ui.add_space(ESPACIADO_SECCION);
-    ui.label(
-        egui::RichText::new("Sensores de temperatura")
-            .size(19.0)
-            .strong(),
-    );
-    ui.add_space(9.0);
-
     tarjeta(ui, |ui| {
-        let sensores_con_temperatura: Vec<_> = componentes
-            .list()
-            .iter()
-            .filter_map(|sensor| {
-                sensor
-                    .temperature()
-                    .map(|temperatura| (sensor, temperatura))
-            })
-            .collect();
-
-        if sensores_con_temperatura.is_empty() {
-            ui.label(
-                egui::RichText::new(
-                    "El equipo o sus controladores no están exponiendo temperaturas.",
-                )
-                .color(super::estilos::color_secundario()),
-            );
-        } else {
-            for (sensor, temperatura) in sensores_con_temperatura {
-                ui.horizontal(|ui| {
-                    ui.label(sensor.label());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new(format!("{temperatura:.1} °C")).strong());
-                    });
-                });
-            }
-        }
+        inicio::sensores(ui, &centro.asistente.tareas, componentes)
     });
 }
 
@@ -1195,6 +1163,8 @@ fn mostrar_pantalla_procesos(
                         }
                     },
                 );
+                inicio::memoria(ui, &mut centro.asistente.tareas, p);
+                ui.label(&centro.asistente.tareas.memoria);
                 if centro.prioridad.is_none() {
                     ui.label("Reducir la prioridad cede CPU a otras tareas y puede ralentizar esta aplicación. Se revierte al salir de PULZEH.");
                     if ui.button("Reducir prioridad de este proceso").clicked() {
@@ -1555,11 +1525,14 @@ fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
 }
 
 fn formatear_bytes(bytes: u64) -> String {
-    const BYTES_POR_MEGABYTE: f64 = 1_048_576.0;
-    if bytes >= 1_073_741_824 {
-        format!("{:.2} GiB", bytes as f64 / 1_073_741_824.0)
+    const BYTES_POR_MEGABYTE: f64 = 1_000_000.0;
+    if (1..5000).contains(&bytes) {
+        return "< 0.01 MB".into();
+    }
+    if bytes >= 1_000_000_000 {
+        format!("{:.2} GB", bytes as f64 / 1_000_000_000.0)
     } else {
-        format!("{:.2} MiB", bytes as f64 / BYTES_POR_MEGABYTE)
+        format!("{:.2} MB", bytes as f64 / BYTES_POR_MEGABYTE)
     }
 }
 

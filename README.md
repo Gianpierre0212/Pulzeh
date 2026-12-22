@@ -10,7 +10,11 @@ Desde la carpeta del proyecto con Rust MSVC x64 y el SDK de Windows 10/11 instal
 
 En Inicio, pulsa **Iniciar revisión**. Las medias corresponden a cinco muestras de CPU y RAM. El espacio libre se consulta al terminar. **Volver a medir** compara las medias en puntos porcentuales. Otras aplicaciones pueden influir en el resultado.
 
-Puedes consultar por palabras clave en español o elegir un tema. El asistente usa reglas locales. El inventario de temporales cuenta archivos sin modificar durante al menos siete días, limita el recorrido a 50 000 entradas u ocho segundos y omite puntos de unión. No elimina archivos. La limpieza se revisa en Windows.
+Puedes consultar por palabras clave en español o elegir un tema. El asistente usa reglas locales. El inventario de temporales cuenta archivos sin modificar durante al menos siete días, limita el recorrido a 50 000 entradas u ocho segundos y omite puntos de unión. El análisis no borra nada. En **Limpiar disco** se puede filtrar y marcar archivos de la carpeta Temp del usuario. La confirmación muestra todas las páginas seleccionadas y elimina de forma permanente. Revisa los nombres antes de confirmar. Los archivos en uso, modificados o protegidos se omiten. Para otras cachés y la papelera, abre el liberador de Windows.
+
+**Optimizar RAM** solicita a Windows reducir la memoria residente del proceso elegido. Esto puede causar recargas y no garantiza una mejora. **Mejorar red** permite probar DNS y TCP con www.microsoft.com:443 y, por separado, vaciar la caché DNS de Windows. La prueba contacta con Microsoft solo al pulsar el botón.
+
+**Temperaturas** consulta sensores disponibles, zonas térmicas, discos y proveedores WMI compatibles mientras se muestra la vista. La disponibilidad depende de permisos y controladores. Los tamaños usan MB y GB decimales.
 
 En Energía aparecen los planes que Windows ofrece. El cambio es para todo el sistema y persiste tras salir. Puedes volver al plan anterior durante la sesión. Si solo existe un plan, no se ofrecen alternativas falsas.
 

@@ -5,3 +5,5 @@ pub mod red;
 pub mod rendimiento;
 
 pub mod asistente;
+
+pub mod mantenimiento;

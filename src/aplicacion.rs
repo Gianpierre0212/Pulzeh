@@ -18,6 +18,7 @@ pub struct AplicacionPulzeh {
     estadisticas_red: sistema::red::EstadisticasRed,
     centro: modelos::Centro,
     motor: std::sync::mpsc::Receiver<Option<f32>>,
+    pausar_gpu: std::sync::Arc<std::sync::atomic::AtomicBool>,
     inventario: Option<std::sync::mpsc::Receiver<Inventario>>,
     discos: Disks,
     discos_fisicos: Vec<sistema::hardware::DiscoFisico>,
@@ -27,11 +28,11 @@ pub struct AplicacionPulzeh {
     vista_actual: modelos::Vista,
     filtro_procesos: String,
 
-    // Guarda las últimas mediciones de CPU para calcular un promedio.
-    historial_cpu: Vec<f32>,
+    // Cola acotada con las últimas mediciones de CPU para calcular un promedio.
+    historial_cpu: std::collections::VecDeque<f32>,
 
-    // Guarda los últimos porcentajes de memoria RAM.
-    historial_memoria: Vec<f32>,
+    // Guarda los últimos porcentajes de memoria RAM sin desplazar el vector.
+    historial_memoria: std::collections::VecDeque<f32>,
 
     // Guarda la última medición instantánea de CPU.
     uso_cpu_actual: f32,
@@ -65,10 +66,12 @@ impl AplicacionPulzeh {
         sistema::red::aplicar_resumen_fisico(&mut estadisticas_red);
 
         let discos = Disks::new_with_refreshed_list();
+        let gpu = sistema::rendimiento::vigilar_gpu();
 
         Self {
             centro,
-            motor: sistema::rendimiento::vigilar_gpu(),
+            motor: gpu.recibir,
+            pausar_gpu: gpu.pausar,
             inventario: None,
             logo_pulzeh,
             sistema: Lectura::tomar(&sistema, &sistema),
@@ -85,8 +88,8 @@ impl AplicacionPulzeh {
             ultima_actualizacion_hardware: Instant::now(),
             ultima_actualizacion_disco: Instant::now(),
             filtro_procesos: String::new(),
-            historial_cpu: Vec::new(),
-            historial_memoria: Vec::new(),
+            historial_cpu: std::collections::VecDeque::new(),
+            historial_memoria: std::collections::VecDeque::new(),
 
             uso_cpu_actual: 0.0,
             ultima_actualizacion: Instant::now(),
@@ -124,6 +127,12 @@ impl eframe::App for AplicacionPulzeh {
             }
             self.inventario = None;
         }
+        let gpu_visible = matches!(
+            self.vista_actual,
+            modelos::Vista::Inicio | modelos::Vista::Dashboard | modelos::Vista::Hardware
+        ) && !contexto.input(|i| i.viewport().minimized.unwrap_or(false));
+        self.pausar_gpu
+            .store(!gpu_visible, std::sync::atomic::Ordering::Relaxed);
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
         self.centro.asistente.recibir();
         let termico = self.vista_actual == modelos::Vista::Hardware
@@ -170,9 +179,9 @@ impl eframe::App for AplicacionPulzeh {
             if let Some(valor) = self.centro.motor {
                 let serie = &mut self.centro.historial_gpu;
                 if serie.len() >= 60 {
-                    serie.remove(0);
+                    serie.pop_front();
                 }
-                serie.push(valor);
+                serie.push_back(valor);
             } else {
                 self.centro.historial_gpu.clear();
             }
@@ -190,13 +199,11 @@ impl eframe::App for AplicacionPulzeh {
 
             let porcentaje_memoria = self.sistema.porcentaje;
 
-            // Guardamos el porcentaje de memoria en el historial.
-            self.historial_memoria.push(porcentaje_memoria);
-
-            // Conservamos las últimas 60 mediciones.
-            if self.historial_memoria.len() > 60 {
-                self.historial_memoria.remove(0);
+            // Conservamos las últimas 60 mediciones en una cola acotada.
+            if self.historial_memoria.len() >= 60 {
+                self.historial_memoria.pop_front();
             }
+            self.historial_memoria.push_back(porcentaje_memoria);
 
             self.uso_cpu_actual = uso_cpu;
             self.centro.registrar(uso_cpu, porcentaje_memoria);
@@ -204,13 +211,11 @@ impl eframe::App for AplicacionPulzeh {
                 .asistente
                 .medir(uso_cpu, porcentaje_memoria, &self.discos);
 
-            // Guardamos la medición actual en el historial.
-            self.historial_cpu.push(uso_cpu);
-
             // Conservamos un minuto de mediciones para que el gráfico muestre contexto.
-            if self.historial_cpu.len() > 60 {
-                self.historial_cpu.remove(0);
+            if self.historial_cpu.len() >= 60 {
+                self.historial_cpu.pop_front();
             }
+            self.historial_cpu.push_back(uso_cpu);
 
             // Reiniciamos el reloj para la siguiente actualización.
             self.ultima_actualizacion = ahora;

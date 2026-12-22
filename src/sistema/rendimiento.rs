@@ -79,8 +79,21 @@ impl Drop for Consulta {
     }
 }
 
-pub fn vigilar_gpu() -> std::sync::mpsc::Receiver<Option<f32>> {
+/// Vigilancia de GPU en segundo plano. `pausar` evita consultar PDH cuando la
+/// ventana está minimizada o la pantalla visible no muestra el motor gráfico.
+pub struct VigilanciaGpu {
+    pub recibir: std::sync::mpsc::Receiver<Option<f32>>,
+    pub pausar: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+pub fn vigilar_gpu() -> VigilanciaGpu {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let pausar = Arc::new(AtomicBool::new(false));
+    let bandera = Arc::clone(&pausar);
     std::thread::spawn(move || unsafe {
         let mut q = null_mut();
         if PdhOpenQueryW(null(), 0, &mut q) != 0 {
@@ -99,6 +112,11 @@ pub fn vigilar_gpu() -> std::sync::mpsc::Receiver<Option<f32>> {
         let mut memoria = Vec::<u64>::new();
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
+            if bandera.load(Ordering::Relaxed) {
+                // Al reanudar se descarta el intervalo pausado para no mezclar muestras.
+                PdhCollectQueryData(consulta.0);
+                continue;
+            }
             let valor = if PdhCollectQueryData(consulta.0) == 0 {
                 leer_motor(contador, &mut memoria)
             } else {
@@ -109,7 +127,10 @@ pub fn vigilar_gpu() -> std::sync::mpsc::Receiver<Option<f32>> {
             }
         }
     });
-    rx
+    VigilanciaGpu {
+        recibir: rx,
+        pausar,
+    }
 }
 
 fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<f32> {

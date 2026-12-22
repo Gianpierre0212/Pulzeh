@@ -138,27 +138,6 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
     i.grandes = cola.into_sorted_vec().into_iter().map(|x| x.0).collect();
     Ok(i)
 }
-pub fn energia() -> String {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-        let mut datos = SYSTEM_POWER_STATUS::default();
-        // Windows escribe una estructura local de tamaño fijo.
-        if unsafe { GetSystemPowerStatus(&mut datos) } != 0 {
-            let fuente = match datos.ACLineStatus {
-                1 => "Conectado",
-                0 => "Sin corriente externa",
-                _ => "Alimentación desconocida",
-            };
-            return match datos.BatteryLifePercent {
-                v @ 0..=100 => format!("{fuente} · Batería {v}%"),
-                _ => fuente.into(),
-            };
-        }
-    }
-    "Sin datos de energía".into()
-}
-
 #[cfg(test)]
 mod pruebas {
     use super::*;

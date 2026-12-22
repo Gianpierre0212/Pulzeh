@@ -6,6 +6,8 @@ pub mod rendimiento;
 
 pub mod asistente;
 
+pub mod energia;
+
 pub mod hardware;
 
 pub mod mantenimiento;

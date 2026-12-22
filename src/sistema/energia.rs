@@ -1,0 +1,166 @@
+//! Alimentación y batería con APIs nativas.
+//!
+//! La batería solo se consulta y se muestra cuando Windows confirma que el
+//! equipo es un portátil (`BatteryPresent`). En equipos de escritorio el
+//! módulo no realiza ninguna lectura periódica de energía.
+use std::mem::size_of;
+use std::ptr::null_mut;
+use std::sync::OnceLock;
+
+use windows_sys::Win32::System::Power::{
+    CallNtPowerInformation, GetSystemPowerStatus, SYSTEM_BATTERY_STATE, SYSTEM_POWER_STATUS,
+    SystemBatteryState,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bateria {
+    pub conectado: bool,
+    pub porcentaje: Option<u8>,
+    pub cargando: bool,
+    pub descargando: bool,
+    pub tiempo_restante_min: Option<u32>,
+    pub capacidad_max_mwh: Option<u32>,
+    pub capacidad_restante_mwh: Option<u32>,
+}
+
+fn estado_sistema() -> Option<SYSTEM_BATTERY_STATE> {
+    let mut estado = SYSTEM_BATTERY_STATE::default();
+    // Windows escribe una estructura fija en el búfer local.
+    let resultado = unsafe {
+        CallNtPowerInformation(
+            SystemBatteryState,
+            null_mut(),
+            0,
+            (&mut estado as *mut SYSTEM_BATTERY_STATE).cast(),
+            size_of::<SYSTEM_BATTERY_STATE>() as u32,
+        )
+    };
+    (resultado == 0).then_some(estado)
+}
+
+/// Indica si el equipo tiene batería (portátil). Se calcula una sola vez.
+pub fn es_portatil() -> bool {
+    static PORTATIL: OnceLock<bool> = OnceLock::new();
+    *PORTATIL.get_or_init(|| estado_sistema().is_some_and(|e| e.BatteryPresent))
+}
+
+fn capacidad_real(valor: u32) -> Option<u32> {
+    // El bit 30 indica una capacidad relativa, no expresada en mWh.
+    let relativa = windows_sys::Win32::System::Power::BATTERY_CAPACITY_RELATIVE;
+    (valor > 0 && valor & relativa == 0).then_some(valor)
+}
+
+/// Estado de la batería. Devuelve `None` en equipos de escritorio o si
+/// Windows no confirma la presencia de batería.
+pub fn bateria() -> Option<Bateria> {
+    if !es_portatil() {
+        return None;
+    }
+    let estado = estado_sistema()?;
+    let mut energia = SYSTEM_POWER_STATUS::default();
+    // En Windows escribe una estructura local de tamaño fijo.
+    let ok = unsafe { GetSystemPowerStatus(&mut energia) } != 0;
+    let porcentaje = ok
+        .then_some(energia.BatteryLifePercent)
+        .filter(|v| *v <= 100);
+    let tiempo_restante_min = ok
+        .then_some(energia.BatteryLifeTime)
+        .filter(|v| *v != u32::MAX && *v > 0)
+        .map(|v| v / 60);
+    Some(Bateria {
+        conectado: estado.AcOnLine,
+        porcentaje,
+        cargando: estado.Charging,
+        descargando: estado.Discharging,
+        tiempo_restante_min,
+        capacidad_max_mwh: capacidad_real(estado.MaxCapacity),
+        capacidad_restante_mwh: capacidad_real(estado.RemainingCapacity),
+    })
+}
+
+fn formato_duracion(minutos: u32) -> String {
+    let horas = minutos / 60;
+    let resto = minutos % 60;
+    if horas > 0 {
+        format!("{horas} h {resto:02} min")
+    } else {
+        format!("{resto} min")
+    }
+}
+
+impl Bateria {
+    pub fn resumen(&self) -> String {
+        let fuente = if self.conectado {
+            "Conectado a la red"
+        } else {
+            "Con batería"
+        };
+        let mut texto = fuente.to_owned();
+        if let Some(p) = self.porcentaje {
+            texto.push_str(&format!(" · Batería {p}%"));
+        } else {
+            texto.push_str(" · Batería sin porcentaje");
+        }
+        if self.cargando {
+            texto.push_str(" · Cargando");
+        } else if self.descargando {
+            texto.push_str(" · Descargando");
+        }
+        if let Some(min) = self.tiempo_restante_min {
+            texto.push_str(&format!(" · Quedan {}", formato_duracion(min)));
+        }
+        texto
+    }
+
+    pub fn detalle_capacidad(&self) -> String {
+        match (
+            self.capacidad_restante_mwh,
+            self.capacidad_max_mwh,
+            self.capacidad_max_mwh,
+        ) {
+            (Some(restante), Some(maxima), Some(_)) if maxima > 0 => {
+                let uso = (restante as f64 / maxima as f64 * 100.).clamp(0., 100.);
+                format!(
+                    "Carga {:.1} Wh de {:.1} Wh · {:.0}% de la capacidad máxima",
+                    restante as f64 / 1000.,
+                    maxima as f64 / 1000.,
+                    uso
+                )
+            }
+            (_, Some(maxima), _) => format!("Capacidad máxima {:.1} Wh", maxima as f64 / 1000.),
+            _ => "Capacidad en mWh no disponible".into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn coherencia_portatil_y_bateria() {
+        if es_portatil() {
+            let b = bateria().expect("un portátil debe exponer estado de batería");
+            assert!(b.conectado || b.descargando || b.cargando);
+            if let Some(p) = b.porcentaje {
+                assert!(p <= 100);
+            }
+        } else {
+            assert!(bateria().is_none());
+        }
+    }
+
+    #[test]
+    fn duracion_legible() {
+        assert_eq!(formato_duracion(45), "45 min");
+        assert_eq!(formato_duracion(125), "2 h 05 min");
+    }
+
+    #[test]
+    fn capacidad_relativa_se_descarta() {
+        assert_eq!(capacidad_real(0), None);
+        use windows_sys::Win32::System::Power::BATTERY_CAPACITY_RELATIVE;
+        assert_eq!(capacidad_real(BATTERY_CAPACITY_RELATIVE | 10), None);
+        assert_eq!(capacidad_real(50_000), Some(50_000));
+    }
+}

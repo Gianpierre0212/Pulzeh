@@ -43,14 +43,20 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
   - Frente al pico base de 42,19 % de CPU externa y 5 PowerShell + 5 conhost por minuto, desaparece el pico periódico.
 - [ ] Repetir la medición ≥ 10 veces en Fase 14 para la tabla comparativa final.
 
-## FASE 2 — Reducir consumo de CPU, GPU y RAM ⏳
-- [ ] Sustituir `Vec::remove(0)` por `VecDeque` acotado.
-- [ ] Ajustar animación de Inicio (frecuencia y reposo) sin falsear datos.
-- [ ] Perfil `release`: LTO, `codegen-units = 1`, optimización de tamaño/velocidad; medir tamaño y RAM.
-- [ ] Revisar asignaciones por muestra y refresco de procesos.
+## FASE 2 — Reducir consumo de CPU, GPU y RAM ✅
+- [x] Detección de portátil con `CallNtPowerInformation(SystemBatteryState)`: la batería solo se consulta y muestra con `BatteryPresent`. Nuevo `src/sistema/energia.rs` con porcentaje, carga/descarga, tiempo restante y capacidades en mWh (solo si Windows las expone). El script `medir.ps1` registra energía únicamente si detecta batería.
+- [x] `Vec::remove(0)` sustituido por `VecDeque` acotado en historiales de CPU, RAM y GPU.
+- [x] Animación decorativa de Inicio limitada a 30 FPS (33 ms), pausada al perder foco, minimizar, reducir movimiento o modo ahorro.
+- [x] Hilo de GPU pausado cuando la ventana está minimizada o la vista no muestra el motor gráfico; al reanudar descarta el intervalo pausado.
+- [x] Perfil `release`: `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`.
+- [x] Medición tras Fase 2 (laptop, AC 88 % cargando):
+  - Ejecutable: **4 874 240 bytes (4,87 MB)** frente a 6 711 296 bytes iniciales (**−27,4 %**).
+  - Inicio (20 s): PULZEH CPU 0,21 % / máx 2,73 %; WS 112,9 MB; Priv 101,4 MB; hilos 18; handles 415. SYS 3,2 % / 8,2 %.
+  - Hardware (30 s): PULZEH CPU 0,19 % / máx 2,34 % / p95 1,17 %; WS 113,2 MB; Priv 99,5 MB; hilos 17; handles 418. SYS 3,4 % / 9,2 %.
+  - Cambios repetidos de vista: PULZEH CPU 0,17 % / máx 2,34 %; SYS 2,8 % / 5,8 %; sin procesos auxiliares nuevos.
 
 ## FASE 3 — Arquitectura, estabilidad y concurrencia ⏳
-- [ ] Nuevos módulos `sistema/hardware.rs` y `sistema/sensores.rs` (nativos, testeables).
+- [x] Nuevos módulos `sistema/hardware.rs`, `sistema/sensores.rs` y `sistema/energia.rs` (nativos y testeables).
 - [ ] Revisar canal de muestreo, cancelación y límites de trabajadores.
 - [ ] `unsafe` documentado con comentarios de seguridad.
 

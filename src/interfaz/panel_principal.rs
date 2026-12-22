@@ -38,8 +38,8 @@ pub fn mostrar(
     estado_cpu: &str,
     estado_memoria: &str,
     estado_general: &str,
-    historial_cpu: &[f32],
-    historial_memoria: &[f32],
+    historial_cpu: &std::collections::VecDeque<f32>,
+    historial_memoria: &std::collections::VecDeque<f32>,
     nombre_sistema: &str,
     version_sistema: &str,
     estadisticas_red: &EstadisticasRed,
@@ -626,8 +626,8 @@ fn mostrar_dashboard(
     estado_cpu: &str,
     estado_memoria: &str,
     estado_general: &str,
-    historial_cpu: &[f32],
-    historial_memoria: &[f32],
+    historial_cpu: &std::collections::VecDeque<f32>,
+    historial_memoria: &std::collections::VecDeque<f32>,
     nombre_sistema: &str,
     version_sistema: &str,
     estadisticas_red: &EstadisticasRed,
@@ -684,7 +684,7 @@ fn mostrar_dashboard(
             "historial_cpu",
             puntos_cpu,
             super::estilos::color_acento(),
-            historial_cpu.last().copied().unwrap_or(uso_cpu_actual),
+            historial_cpu.back().copied().unwrap_or(uso_cpu_actual),
             historial_cpu.len().saturating_sub(1) as f64,
         );
         tarjeta_grafico(
@@ -694,7 +694,7 @@ fn mostrar_dashboard(
             puntos_memoria,
             super::estilos::color_memoria(),
             historial_memoria
-                .last()
+                .back()
                 .copied()
                 .unwrap_or(porcentaje_memoria),
             historial_memoria.len().saturating_sub(1) as f64,
@@ -1100,6 +1100,16 @@ fn mostrar_hardware(
             });
             ui.add_space(8.);
         }
+    }
+    ui.add_space(ESPACIADO_SECCION);
+    if let Some(bateria) = crate::sistema::energia::bateria() {
+        ui.add_space(ESPACIADO_SECCION);
+        tarjeta(ui, |ui| {
+            ui.label(titular("BATERÍA Y ENERGÍA", 13.).color(super::estilos::color_ambar()));
+            ui.label(titular(bateria.resumen(), 20.));
+            ui.label(bateria.detalle_capacidad());
+            ui.weak("Datos nativos de Windows · se consultan solo en equipos portátiles.");
+        });
     }
     ui.add_space(ESPACIADO_SECCION);
     ui.label(egui::RichText::new("Discos físicos").size(19.0).strong());
@@ -1895,8 +1905,8 @@ fn formatear_bits_por_segundo(bits_por_segundo: u64) -> String {
 fn diagnostico(
     ui: &mut egui::Ui,
     c: &mut crate::modelos::Centro,
-    cpu: &[f32],
-    ram: &[f32],
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
     sistema: &crate::sistema::muestreo::Lectura,
 ) {
     mostrar_cabecera(
@@ -1975,7 +1985,9 @@ fn diagnostico(
                 );
             }
         });
-        let media = |v: &[f32]| v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32;
+        let media = |v: &std::collections::VecDeque<f32>| {
+            v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32
+        };
         let consejo = if cpu.len() < 3 {
             "Recopilando muestras para el diagnóstico…"
         } else if media(ram) >= c.limite as f32 {

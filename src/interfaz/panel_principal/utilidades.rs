@@ -1,7 +1,10 @@
 use super::{formatear_bytes, inicio::accion, mostrar_cabecera, tarjeta, titular};
 use crate::{
     interfaz::estilos::*,
-    sistema::utilidades::{CARPETAS, Utilidades, energia},
+    sistema::{
+        energia,
+        utilidades::{CARPETAS, Utilidades},
+    },
 };
 use eframe::egui::{self, Ui};
 use std::path::Path;
@@ -144,7 +147,14 @@ pub(super) fn caja(ui: &mut Ui, u: &mut Utilidades, tiempo: &str) {
     ui.add_space(14.);
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(titular(energia(), 18.).color(color_acento()));
+            if let Some(bateria) = energia::bateria() {
+                // Solo los portátiles muestran y consultan el estado de la batería.
+                ui.label(titular(bateria.resumen(), 18.).color(color_acento()));
+                ui.separator();
+                ui.label(bateria.detalle_capacidad());
+            } else {
+                ui.label(titular("Equipo de escritorio · sin batería", 18.).color(color_acento()));
+            }
             ui.separator();
             ui.label(tiempo);
         });

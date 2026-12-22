@@ -57,7 +57,13 @@ fn color_herramienta(tema: usize) -> Color32 {
         _ => color_acento(),
     }
 }
-fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysinfo::Disks) {
+fn portada(
+    ui: &mut Ui,
+    c: &mut Centro,
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
+    discos: &sysinfo::Disks,
+) {
     let a = &mut c.asistente;
     let n = a.actual.map_or(0, |r| r.cantidad);
     let revisando = a.actual.is_some() && n < 5;
@@ -82,7 +88,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
     });
     if animar {
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(16));
+            .request_repaint_after(std::time::Duration::from_millis(33));
     }
     let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
     // Dos cintas con extremos suaves. El espacio central queda libre a cualquier escala.
@@ -241,15 +247,16 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
     ui.add_space(4.);
     ui.columns(4, |cols| {
         let gpu = color_violeta();
+        let sin_serie = std::collections::VecDeque::new();
         for (i, (titulo, valor, color, serie)) in [
-            ("Procesador", cpu.last().copied(), color_acento(), cpu),
-            ("Memoria", ram.last().copied(), color_memoria(), ram),
-            ("Motor GPU", c.motor, gpu, c.historial_gpu.as_slice()),
+            ("Procesador", cpu.back().copied(), color_acento(), cpu),
+            ("Memoria", ram.back().copied(), color_memoria(), ram),
+            ("Motor GPU", c.motor, gpu, &c.historial_gpu),
             (
                 "Disco libre",
                 crate::sistema::asistente::espacio_libre(discos).map(|b| b as f32 / 1000000000.),
                 color_coral(),
-                &[][..],
+                &sin_serie,
             ),
         ]
         .into_iter()
@@ -336,8 +343,8 @@ pub(super) fn inicio(
     c: &mut Centro,
     s: &crate::sistema::muestreo::Lectura,
     red: &EstadisticasRed,
-    cpu: &[f32],
-    ram: &[f32],
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
     filtro: &mut String,
     discos: &sysinfo::Disks,
 ) -> Option<Vista> {
@@ -536,8 +543,8 @@ fn contenido_herramienta(
     c: &mut Centro,
     s: &crate::sistema::muestreo::Lectura,
     red: &EstadisticasRed,
-    cpu: &[f32],
-    ram: &[f32],
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
     filtro: &mut String,
     tema: usize,
     destino: &mut Option<Vista>,
@@ -552,7 +559,7 @@ fn contenido_herramienta(
     match tema {
         1 => {
             let t = &mut a.tareas;
-            let uso = ram.last().copied().unwrap_or_default();
+            let uso = ram.back().copied().unwrap_or_default();
             ui.horizontal(|ui| {
                 ui.label(titular(format!("{uso:.1}% en uso"), 20.).color(color));
                 ui.label(format!("{} disponibles", formatear_bytes(s.disponible)));
@@ -1170,8 +1177,8 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
 fn asistente(
     ui: &mut Ui,
     a: &mut Asistente,
-    cpu: &[f32],
-    ram: &[f32],
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
     limite: u8,
     red: &EstadisticasRed,
 ) -> Option<usize> {
@@ -1367,8 +1374,8 @@ fn asistente(
 
 fn interpretar(
     texto: &str,
-    cpu: &[f32],
-    ram: &[f32],
+    cpu: &std::collections::VecDeque<f32>,
+    ram: &std::collections::VecDeque<f32>,
     umbral: u8,
     red: &EstadisticasRed,
 ) -> (Vec<usize>, String) {
@@ -1381,7 +1388,9 @@ fn interpretar(
         .replace('ú', "u");
     let normal = normal.replace("wi-fi", "wifi");
     let palabras: Vec<_> = normal.split(|c: char| !c.is_alphanumeric()).collect();
-    let media = |v: &[f32]| v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32;
+    let media = |v: &std::collections::VecDeque<f32>| {
+        v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32
+    };
     let (procesador, memoria) = (media(cpu), media(ram));
     let mut temas = Vec::new();
     for (tema, claves) in [
@@ -1494,7 +1503,9 @@ mod pruebas {
             ("RAM alta", 1),
             ("Resumen de mi equipo", 5),
         ] {
-            let (temas, diagnostico) = interpretar(texto, &[5.; 5], &[60.; 5], 85, &red);
+            let cpu = std::collections::VecDeque::from([5.; 5]);
+            let ram = std::collections::VecDeque::from([60.; 5]);
+            let (temas, diagnostico) = interpretar(texto, &cpu, &ram, 85, &red);
             assert_eq!(temas.first(), Some(&tema), "{texto}");
             assert!(!diagnostico.is_empty());
         }

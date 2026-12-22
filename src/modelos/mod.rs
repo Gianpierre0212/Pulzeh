@@ -8,7 +8,7 @@ pub struct Centro {
     pub enfocar_detalle: bool,
     pub seleccionado: Option<(u32, u64)>,
     pub motor: Option<f32>,
-    pub historial_gpu: Vec<f32>,
+    pub historial_gpu: std::collections::VecDeque<f32>,
     pub red: std::collections::VecDeque<(f64, f64)>,
     pub ultima: String,
     pub solo_red: bool,

@@ -1,7 +1,7 @@
 //! Windows se consulta en un único hilo. La interfaz solo lee muestras terminadas.
 use super::{cpu, memoria, red};
 use std::{collections::HashMap, ffi::OsString, sync::mpsc, time::Instant};
-use sysinfo::{Components, Disks, Networks, Pid, ProcessesToUpdate, System};
+use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System};
 
 pub struct Proceso {
     pub pid: Pid,
@@ -83,7 +83,6 @@ pub struct Muestra {
     pub red: red::EstadisticasRed,
     pub hora: Instant,
     pub discos: Option<Disks>,
-    pub sensores: Option<Components>,
 }
 pub struct Monitor {
     pub pedir: mpsc::SyncSender<Pedido>,
@@ -97,9 +96,16 @@ impl Monitor {
         std::thread::spawn(move || {
             let mut procesos = System::new();
             let mut con_procesos = false;
+            // Los volúmenes se refrescan reutilizando la lista y solo cuando la
+            // interfaz lo pide (como máximo cada 10 s en Hardware o Almacenamiento).
+            let mut discos = Disks::new_with_refreshed_list();
             while let Ok(pedido) = cola.recv() {
-                let discos = pedido.disco.then(Disks::new_with_refreshed_list);
-                let sensores = pedido.hardware.then(Components::new_with_refreshed_list);
+                if pedido.disco {
+                    discos.refresh(true);
+                }
+                let discos = pedido
+                    .disco
+                    .then(|| std::mem::replace(&mut discos, Disks::new()));
                 if pedido.hardware {
                     sistema.refresh_cpu_frequency();
                 }
@@ -132,7 +138,6 @@ impl Monitor {
                         red,
                         hora,
                         discos,
-                        sensores,
                     })
                     .is_err()
                 {

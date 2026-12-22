@@ -266,7 +266,7 @@ impl Tareas {
             && self.consulta.is_none()
             && self.hora.is_none_or(|t| t.elapsed().as_secs() >= 15)
         {
-            self.consulta = Some(ejecutar(temperaturas));
+            self.consulta = Some(ejecutar(super::sensores::leer));
         }
         if let Some(v) = recibir(&mut self.borrando) {
             self.informe = v;
@@ -321,36 +321,6 @@ fn probar_conexion() -> String {
         }
     }
     format!("Resolución {dns} ms · No se logró conectar al puerto 443 de Microsoft")
-}
-
-fn temperaturas() -> Vec<String> {
-    let Some(raiz) = std::env::var_os("SystemRoot") else {
-        return vec![];
-    };
-    let script = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8
-$ErrorActionPreference='SilentlyContinue'
-foreach($ns in 'LibreHardwareMonitor','OpenHardwareMonitor'){
- $datos=Get-CimInstance -Namespace "root\$ns" -ClassName Sensor -Filter "SensorType='Temperature'" -OperationTimeoutSec 3
- if($datos){foreach($d in $datos){if($d.Value -gt 0 -and $d.Value -lt 150){"$($d.Name) · $([math]::Round($d.Value,1)) °C"}};break}
-}
-Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -OperationTimeoutSec 3 | ForEach-Object {$t=$_.CurrentTemperature/10-273.15;if($t -gt 0 -and $t -lt 150){"Zona ACPI $($_.InstanceName) · $([math]::Round($t,1)) °C"}}
-Get-CimInstance -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -OperationTimeoutSec 3 | ForEach-Object {$t=$_.Temperature-273.15;if($t -gt 0 -and $t -lt 150){"Zona térmica $($_.Name) · $([math]::Round($t,1)) °C"}}
-Get-PhysicalDisk | ForEach-Object {$n=$_.FriendlyName;$t=($_ | Get-StorageReliabilityCounter).Temperature;if($t -gt 0 -and $t -lt 150){"Disco $n · $t °C"}}"#;
-    std::process::Command::new(
-        PathBuf::from(raiz).join("System32/WindowsPowerShell/v1.0/powershell.exe"),
-    )
-    .creation_flags(0x08000000)
-    .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .output()
-    .map(|r| {
-        String::from_utf8_lossy(&r.stdout)
-            .lines()
-            .filter(|v| v.ends_with("°C"))
-            .take(64)
-            .map(str::to_owned)
-            .collect()
-    })
-    .unwrap_or_default()
 }
 
 // El recorte libera páginas residentes. Windows puede volver a cargarlas al instante.

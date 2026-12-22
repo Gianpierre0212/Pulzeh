@@ -46,7 +46,7 @@ pub fn mostrar(
     vista_actual: Vista,
     sistema: &crate::sistema::muestreo::Lectura,
     discos: &sysinfo::Disks,
-    componentes: &sysinfo::Components,
+    discos_fisicos: &[crate::sistema::hardware::DiscoFisico],
     filtro_procesos: &mut String,
     centro: &mut crate::modelos::Centro,
 ) -> Option<Vista> {
@@ -214,7 +214,6 @@ pub fn mostrar(
                                             historial_cpu,
                                             historial_memoria,
                                             filtro_procesos,
-                                            componentes,
                                             discos,
                                         )
                                     });
@@ -255,7 +254,7 @@ pub fn mostrar(
                                         memoria_usada_gb,
                                         memoria_total_gb,
                                         discos,
-                                        componentes,
+                                        discos_fisicos,
                                         centro,
                                     );
                                 }
@@ -917,7 +916,7 @@ fn mostrar_hardware(
     memoria_usada_gb: f32,
     memoria_total_gb: f32,
     discos: &sysinfo::Disks,
-    componentes: &sysinfo::Components,
+    discos_fisicos: &[crate::sistema::hardware::DiscoFisico],
     centro: &crate::modelos::Centro,
 ) {
     mostrar_cabecera(ui, "Hardware", "Información detectada del equipo", None);
@@ -1103,9 +1102,45 @@ fn mostrar_hardware(
         }
     }
     ui.add_space(ESPACIADO_SECCION);
-    tarjeta(ui, |ui| {
-        inicio::sensores(ui, &centro.asistente.tareas, componentes)
-    });
+    ui.label(egui::RichText::new("Discos físicos").size(19.0).strong());
+    ui.add_space(9.0);
+    if discos_fisicos.is_empty() {
+        tarjeta(ui, |ui| {
+            ui.label("No disponible: Windows no expuso detalles de discos físicos.");
+        });
+    } else {
+        for disco in discos_fisicos {
+            tarjeta(ui, |ui| {
+                ui.strong(disco.nombre());
+                let mut detalles = vec![format!("Interfaz {}", disco.interfaz), disco.tipo.clone()];
+                if let Some(bytes) = disco.bytes {
+                    detalles.push(formatear_bytes(bytes));
+                }
+                ui.label(detalles.join(" · "));
+                ui.horizontal_wrapped(|ui| {
+                    match disco.temperatura_c {
+                        Some(t) => {
+                            ui.colored_label(
+                                super::estilos::color_rosa(),
+                                format!("Temperatura {t:.1} °C"),
+                            );
+                        }
+                        None => {
+                            ui.label("Temperatura no disponible");
+                        }
+                    }
+                    ui.label("·");
+                    ui.label(format!(
+                        "Salud: {}",
+                        disco.salud.as_deref().unwrap_or("No disponible")
+                    ));
+                });
+            });
+            ui.add_space(8.);
+        }
+    }
+    ui.add_space(ESPACIADO_SECCION);
+    tarjeta(ui, |ui| inicio::sensores(ui, &centro.asistente.tareas));
 }
 
 fn tarjeta_detalle(

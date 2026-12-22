@@ -1,9 +1,11 @@
 use eframe::egui;
 use std::time::Instant;
-use sysinfo::{Components, Disks, Networks, System};
+use sysinfo::{Disks, Networks, System};
 
 use crate::sistema::muestreo::{Lectura, Monitor, Pedido};
 use crate::{interfaz, modelos, sistema};
+
+type Inventario = (String, Vec<sistema::hardware::DiscoFisico>);
 
 pub struct AplicacionPulzeh {
     logo_pulzeh: egui::TextureHandle,
@@ -16,10 +18,11 @@ pub struct AplicacionPulzeh {
     estadisticas_red: sistema::red::EstadisticasRed,
     centro: modelos::Centro,
     motor: std::sync::mpsc::Receiver<Option<f32>>,
-    gpu: Option<std::sync::mpsc::Receiver<String>>,
+    inventario: Option<std::sync::mpsc::Receiver<Inventario>>,
     discos: Disks,
-    componentes: Components,
+    discos_fisicos: Vec<sistema::hardware::DiscoFisico>,
     ultima_actualizacion_hardware: Instant,
+    ultima_actualizacion_disco: Instant,
     // Indica la pantalla que está actualmente activa.
     vista_actual: modelos::Vista,
     filtro_procesos: String,
@@ -62,12 +65,11 @@ impl AplicacionPulzeh {
         sistema::red::aplicar_resumen_fisico(&mut estadisticas_red);
 
         let discos = Disks::new_with_refreshed_list();
-        let componentes = Components::new();
 
         Self {
             centro,
             motor: sistema::rendimiento::vigilar_gpu(),
-            gpu: None,
+            inventario: None,
             logo_pulzeh,
             sistema: Lectura::tomar(&sistema, &sistema),
             monitor: Monitor::iniciar(contexto.clone(), sistema, redes),
@@ -79,8 +81,9 @@ impl AplicacionPulzeh {
             // Indica la pantalla que está actualmente activa.
             vista_actual: modelos::Vista::Inicio,
             discos,
-            componentes,
+            discos_fisicos: Vec::new(),
             ultima_actualizacion_hardware: Instant::now(),
+            ultima_actualizacion_disco: Instant::now(),
             filtro_procesos: String::new(),
             historial_cpu: Vec::new(),
             historial_memoria: Vec::new(),
@@ -98,21 +101,28 @@ impl eframe::App for AplicacionPulzeh {
     }
 
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
-        if self.vista_actual == modelos::Vista::Hardware && self.gpu.is_none() {
-            let (emisor, gpu) = std::sync::mpsc::channel();
-            // Consultamos el controlador una sola vez, fuera del hilo de la interfaz.
+        if self.vista_actual == modelos::Vista::Hardware && self.inventario.is_none() {
+            let (emisor, rx) = std::sync::mpsc::channel();
+            // Inventario estático (registro de Windows e IOCTL), una sola vez y
+            // fuera del hilo gráfico. No lanza PowerShell ni consulta WMI.
             std::thread::spawn(move || {
-                use std::os::windows::process::CommandExt;
-                let datos=std::process::Command::new("powershell.exe")
-                .creation_flags(0x08000000)
-                .args(["-NoProfile","-NonInteractive","-Command","[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + ' · Controlador ' + $_.DriverVersion }"])
-                .output().ok().filter(|r|r.status.success()).map(|r|String::from_utf8_lossy(&r.stdout).trim().to_owned()).filter(|v|!v.is_empty()).unwrap_or_else(||"Información gráfica no disponible".into());
-                let _ = emisor.send(datos);
+                let graficos = sistema::hardware::resumen_graficos();
+                let discos = sistema::hardware::discos_fisicos();
+                let _ = emisor.send((graficos, discos));
             });
-            self.gpu = Some(gpu);
+            self.inventario = Some(rx);
         }
-        if let Some(nombre) = self.gpu.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.centro.gpu = nombre;
+        let inventario = self.inventario.as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(datos) => Some(Some(datos)),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+        });
+        if let Some(datos) = inventario {
+            if let Some((graficos, discos)) = datos {
+                self.centro.gpu = graficos;
+                self.discos_fisicos = discos;
+            }
+            self.inventario = None;
         }
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
         self.centro.asistente.recibir();
@@ -141,9 +151,6 @@ impl eframe::App for AplicacionPulzeh {
             self.pendiente = false;
             if let Some(d) = muestra.discos {
                 self.discos = d;
-            }
-            if let Some(c) = muestra.sensores {
-                self.componentes = c;
             }
             self.sistema = muestra.datos;
             let uso_cpu = self.sistema.cpu;
@@ -210,8 +217,13 @@ impl eframe::App for AplicacionPulzeh {
         }
 
         if !self.pendiente && self.ultima_actualizacion.elapsed().as_secs() >= intervalo {
-            let hardware = termico && self.ultima_actualizacion_hardware.elapsed().as_secs() >= 3;
+            // Solo se refresca frecuencia/discos mientras Hardware está visible y
+            // como máximo cada 10 s: el inventario estático ya está cacheado.
+            let hardware = termico && self.ultima_actualizacion_hardware.elapsed().as_secs() >= 10;
+            let espacio = self.vista_actual == modelos::Vista::Espacio
+                && self.ultima_actualizacion_disco.elapsed().as_secs() >= 10;
             let disco = hardware
+                || espacio
                 || self.actualizar_disco
                 || self
                     .centro
@@ -241,6 +253,9 @@ impl eframe::App for AplicacionPulzeh {
                 self.pendiente = true;
                 if hardware {
                     self.ultima_actualizacion_hardware = Instant::now();
+                }
+                if disco {
+                    self.ultima_actualizacion_disco = Instant::now();
                 }
                 self.actualizar_disco = false;
             }
@@ -293,13 +308,13 @@ impl eframe::App for AplicacionPulzeh {
             self.vista_actual,
             &self.sistema,
             &self.discos,
-            &self.componentes,
+            &self.discos_fisicos,
             &mut self.filtro_procesos,
             &mut self.centro,
         ) {
             if nueva_vista == modelos::Vista::Hardware {
                 self.ultima_actualizacion_hardware =
-                    Instant::now() - std::time::Duration::from_secs(4);
+                    Instant::now() - std::time::Duration::from_secs(11);
             }
             if nueva_vista != self.vista_actual {
                 self.centro.utilidades = Default::default();

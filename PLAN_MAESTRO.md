@@ -1,0 +1,99 @@
+# PLAN MAESTRO — PULZEH 2.0
+
+Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales de esta máquina de desarrollo (Windows 11 26300, AMD Ryzen 7 170, 8 núcleos / 16 lógicos, 16 GB RAM, 125 % de escala). El ejecutable base es `target/release/PULZEH.exe` (versión 1.0.0, commit 43aee3b).
+
+## FASE 0 — Inventario, análisis y mediciones iniciales ✅
+
+### Estado inicial del repositorio
+- Rama `main`, árbol limpio, 16 commits locales por delante de `origin/main` (último `43aee3b`).
+- 18 archivos en `src/`; `src/interfaz/panel_principal.rs` (76 KB) y `src/interfaz/panel_principal/inicio.rs` (58 KB) concentran la mayoría de la interfaz.
+- Dependencias: eframe 0.33 (Glow por defecto), egui_plot 0.34, sysinfo 0.37 (system, disk, network, component), windows-sys 0.61.
+- `build.rs` incrusta icono y recursos con `rc.exe`; logotipos originales en `assets/logos`.
+- Pruebas iniciales: 13 superadas, 1 ignorada (`auxiliar_ram`). Aviso de compilación en la suite de pruebas (revisado en Fase 13).
+
+### Mediciones iniciales (release, 16 hilos lógicos, % de capacidad total)
+| Escenario | PULZEH CPU media / máx / p95 | CPU sistema media / máx | CPU PowerShell+WMI media / máx | RAM residente media / máx | Memoria privada media | Hilos máx | Handles máx |
+|---|---|---|---|---|---|---|---|
+| Inicio (20 s) | 0,21 % / 2,73 % / 1,56 % | 3,3 % / 9,7 % | 0,59 % / 1,95 % | 134,4 / 137,9 MB | 110,4 MB | 20 | 417 |
+| Hardware (60 s) | 0,15 % / 2,34 % / 1,17 % | 4,1 % / 27,5 % | 2,30 % / **42,19 %** | 133,0 / 133,6 MB | 106,3 MB | 18 | 432 |
+| Inicio enfocado (animación 60 FPS) | 0,98 % / 1,95 % / 1,56 % | 3,3 % / 6,3 % | 0,54 % / 0,78 % | 134,8 / 135,0 MB | 112,8 MB | 12 | 414 |
+| Cambios repetidos de vista | 1,01 % / 1,95 % / 1,95 % | 3,3 % / 7,7 % | 0,54 % / 0,78 % | 135,2 / 135,2 MB | 113,6 MB | 12 | 414 |
+
+- Tamaño del ejecutable base: 6 711 296 bytes (6,71 MB).
+- Tiempo de inicio: pendiente de medir con precisión (se medirá en Fase 2/14).
+- Durante 60 s en Hardware se lanzaron 5 procesos `powershell.exe` nuevos y 5 `conhost.exe`.
+- Picos periódicos cada ~18 s (15 s tras terminar la consulta anterior) con CPU externa de 16,8 % del total (≈ 2,7 núcleos) durante ~2 s.
+
+### Causa raíz identificada (Fase 1)
+1. `src/sistema/mantenimiento.rs::temperaturas()` lanzaba `powershell.exe` cada 15 s mientras Hardware o la herramienta Temperaturas estaban visibles. El script ejecutaba 5 consultas CIM/WMI: proveedores `LibreHardwareMonitor`/`OpenHardwareMonitor`, `MSAcpi_ThermalZoneTemperature`, `Win32_PerfFormattedData_Counters_ThermalZoneInformation` y `Get-PhysicalDisk | Get-StorageReliabilityCounter`. Medición aislada en esta máquina: `Get-PhysicalDisk` + contador de fiabilidad = 1 529 ms; el resto 27–385 ms; a ello se suma el arranque de PowerShell y `conhost`.
+2. Al entrar por primera vez en Hardware se lanzaba otro `powershell.exe` con `Get-CimInstance Win32_VideoController`.
+3. `src/sistema/muestreo.rs` creaba un nuevo `Components::new_with_refreshed_list()` (consulta WMI `MSAcpi_ThermalZoneTemperature` con conexión COM nueva) y un nuevo `Disks::new_with_refreshed_list()` cada 3 s mientras Hardware estaba visible, además de `refresh_cpu_frequency()`.
+4. La animación decorativa de Inicio repintaba a 60 FPS siempre que la ventana tenía foco, consumiendo ~1 % de CPU total (≈ 16 % de un núcleo) en reposo.
+
+## FASE 1 — Corregir consumo de CPU al entrar en Hardware ✅
+- [x] Medición inicial, instrumentación por fases y causa raíz.
+- [x] Retirar PowerShell/CIM de GPU, temperaturas y disco; usar registro de Windows y APIs nativas (IOCTL de almacenamiento).
+  - Nuevo `src/sistema/hardware.rs`: adaptadores gráficos desde el registro (`DriverDesc`/`DriverVersion`, 0 ms) y discos físicos por `IOCTL_STORAGE_QUERY_PROPERTY` (modelo, bus NVMe/SATA, SSD/HDD, temperatura 40–41 °C real, salud cuando Windows la expone). Capacidad física puede no estar disponible sin permisos de lectura; los volúmenes lógicos sí muestran capacidad.
+  - Nuevo `src/sistema/sensores.rs`: temperaturas nativas de almacenamiento; sin PowerShell ni WMI. CPU/GPU se muestran como "No disponible" si Windows no las expone.
+  - Eliminado `Components` (WMI `MSAcpi_ThermalZoneTemperature` con `WBEM_INFINITE`) del hilo de muestreo y del estado de la aplicación; función `component` retirada de sysinfo.
+  - `Disks` se refresca como máximo cada 10 s y solo en Hardware/Almacenamiento (o bajo petición); frecuencia de CPU cada 10 s en Hardware.
+- [x] Medición posterior (60 s en Hardware, release):
+  - PULZEH CPU media 0,16 % / máx 2,73 % / p95 0,78 %; RAM residente 120,8 MB; hilos 18; handles 414.
+  - CPU sistema media 2,8 % / máx 13,6 %; CPU PowerShell+WMI media 0,54 % / máx 1,95 % (sin procesos nuevos de PULZEH).
+  - Frente al pico base de 42,19 % de CPU externa y 5 PowerShell + 5 conhost por minuto, desaparece el pico periódico.
+- [ ] Repetir la medición ≥ 10 veces en Fase 14 para la tabla comparativa final.
+
+## FASE 2 — Reducir consumo de CPU, GPU y RAM ⏳
+- [ ] Sustituir `Vec::remove(0)` por `VecDeque` acotado.
+- [ ] Ajustar animación de Inicio (frecuencia y reposo) sin falsear datos.
+- [ ] Perfil `release`: LTO, `codegen-units = 1`, optimización de tamaño/velocidad; medir tamaño y RAM.
+- [ ] Revisar asignaciones por muestra y refresco de procesos.
+
+## FASE 3 — Arquitectura, estabilidad y concurrencia ⏳
+- [ ] Nuevos módulos `sistema/hardware.rs` y `sistema/sensores.rs` (nativos, testeables).
+- [ ] Revisar canal de muestreo, cancelación y límites de trabajadores.
+- [ ] `unsafe` documentado con comentarios de seguridad.
+
+## FASE 4 — Monitorización y precisión de datos ⏳
+- [ ] Hardware: CPU, núcleos, RAM, GPU nativa, volúmenes, discos físicos (tipo, capacidad, temperatura, salud si Windows la informa).
+- [ ] Sensores: origen explícito (ACPI / almacenamiento) y estado "No disponible" honesto.
+- [ ] Procesos: ruta del ejecutable y detalles adicionales sin coste por muestra.
+
+## FASE 5 — Optimización avanzada de RAM y procesos ⏳
+- [ ] Revisar salvaguardas de `recortar` y prioridad.
+- [ ] Añadir modo de eficiencia (EcoQoS) con `SetProcessInformation` y restauración segura.
+
+## FASE 6 — Limpieza profunda y almacenamiento ⏳
+- [ ] Evaluar/ampliar categorías seguras y análisis de almacenamiento.
+
+## FASE 7 — Internet y red ⏳
+- [ ] Mejorar diagnóstico DNS/latencia y consumo por aplicación dentro de lo verificable.
+
+## FASE 8 — Hardware, temperaturas, batería y energía ⏳
+- [ ] Batería/energía ampliada (diseño/carga/desgaste si Windows lo informa).
+
+## FASE 9 — Inicio y herramientas adicionales ⏳
+- [ ] Gestor de aplicaciones de inicio (solo lectura + acciones autorizadas) si el tiempo lo permite.
+
+## FASE 10 — Asistente inteligente y diagnóstico general ⏳
+- [ ] Respuestas con evidencia de procesos y correlaciones medidas.
+
+## FASE 11 — Rediseño integral de interfaz ⏳
+- [ ] Navegación agrupada, estados consistentes, modo claro/oscuro completos.
+
+## FASE 12 — Animaciones, fluidez y accesibilidad ⏳
+- [ ] 30 FPS máx. en animaciones decorativas, pausa en reposo/minimizado, movimiento reducido.
+
+## FASE 13 — Auditoría de seguridad y dependencias ⏳
+- [ ] Revisar `unsafe`, `unwrap`, comandos, dependencias, `cargo audit`, clippy.
+
+## FASE 14 — Pruebas funcionales, visuales y de rendimiento ⏳
+- [ ] Pruebas unitarias/integración; capturas en varios tamaños y temas; mediciones ≥ 10 ciclos.
+
+## FASE 15 — Documentación y versión estable ⏳
+- [ ] README, ARQUITECTURA, RENDIMIENTO, SEGURIDAD, FUNCIONALIDADES, REGISTRO_DE_CAMBIOS, PRUEBAS.
+
+## Limitaciones conocidas
+- No hay sensores de CPU/GPU reales expuestos por ACPI en esta máquina (`MSAcpi_ThermalZoneTemperature` devuelve 0 filas). No se instalan controladores de terceros.
+- Las temperaturas/estado SMART dependen del firmware y de lo que Windows exponga por IOCTL.
+- No se ha publicado nada en GitHub.

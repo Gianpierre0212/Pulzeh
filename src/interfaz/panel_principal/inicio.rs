@@ -339,7 +339,6 @@ pub(super) fn inicio(
     cpu: &[f32],
     ram: &[f32],
     filtro: &mut String,
-    componentes: &sysinfo::Components,
     discos: &sysinfo::Disks,
 ) -> Option<Vista> {
     let mut destino = None;
@@ -516,18 +515,7 @@ pub(super) fn inicio(
                 .auto_shrink([false, true])
                 .max_height(pantalla.height() - 162.)
                 .show(ui, |ui| {
-                    contenido_herramienta(
-                        ui,
-                        c,
-                        s,
-                        red,
-                        cpu,
-                        ram,
-                        filtro,
-                        componentes,
-                        tema,
-                        &mut destino,
-                    );
+                    contenido_herramienta(ui, c, s, red, cpu, ram, filtro, tema, &mut destino);
                 });
         });
     let a = &mut c.asistente;
@@ -551,7 +539,6 @@ fn contenido_herramienta(
     cpu: &[f32],
     ram: &[f32],
     filtro: &mut String,
-    componentes: &sysinfo::Components,
     tema: usize,
     destino: &mut Option<Vista>,
 ) {
@@ -729,7 +716,7 @@ fn contenido_herramienta(
                 }
             });
         }
-        6 => sensores(ui, &a.tareas, componentes),
+        6 => sensores(ui, &a.tareas),
         5 => {
             let (_, resumen) = interpretar("", cpu, ram, c.limite, red);
             ui.label(resumen);
@@ -927,18 +914,9 @@ pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo:
     }
 }
 
-pub(super) fn sensores(ui: &mut Ui, t: &Tareas, componentes: &sysinfo::Components) {
-    ui.label(titular("Lecturas del sistema", 17.));
-    let mut total = 0;
-    for sensor in componentes.list() {
-        if let Some(v) = sensor
-            .temperature()
-            .filter(|v| v.is_finite() && *v > 0. && *v < 150.)
-        {
-            ui.colored_label(color_rosa(), format!("{} · {v:.1} °C", sensor.label()));
-            total += 1;
-        }
-    }
+pub(super) fn sensores(ui: &mut Ui, t: &Tareas) {
+    ui.label(titular("Temperaturas del sistema", 17.));
+    let total = t.sensores.len();
     for linea in &t.sensores {
         egui::Frame::new()
             .inner_margin(14)
@@ -960,11 +938,11 @@ pub(super) fn sensores(ui: &mut Ui, t: &Tareas, componentes: &sysinfo::Component
     }
     if t.consulta.is_some() {
         ui.weak("Consultando sensores del sistema…");
-    } else if total == 0 && t.sensores.is_empty() {
-        ui.label("Sin lecturas disponibles. El controlador o los permisos de Windows pueden impedir el acceso.");
-        ui.weak("Para leer CPU o GPU, abre LibreHardwareMonitor u Open Hardware Monitor con sus sensores WMI disponibles.");
+    } else if total == 0 {
+        ui.label("No disponible: Windows no expone la temperatura de CPU o GPU por APIs nativas en este equipo.");
+        ui.weak("Solo se muestran temperaturas de almacenamiento cuando el firmware las informa.");
     }
-    ui.weak("Lecturas adicionales cada 15 s mientras esta vista esté abierta. Una zona ACPI mide una zona del equipo, no necesariamente la CPU.");
+    ui.weak("Lectura nativa cada 15 s mientras esta vista esté abierta, sin PowerShell ni WMI.");
 }
 
 fn disco(ui: &mut Ui, a: &mut Asistente) {

@@ -6,7 +6,11 @@ pub mod rendimiento;
 
 pub mod asistente;
 
+pub mod hardware;
+
 pub mod mantenimiento;
+
+pub mod sensores;
 
 pub mod muestreo;
 

@@ -16,7 +16,8 @@ pub struct Centro {
 
     pub limite: u8,
     pub avisos: std::collections::VecDeque<String>,
-    pub alto: bool,
+    pub alerta_cpu: Alerta,
+    pub alerta_ram: Alerta,
     pub orden: usize,
     pub inverso: bool,
     pub gpu: String,
@@ -69,18 +70,58 @@ impl Centro {
     }
 
     pub fn registrar(&mut self, cpu: f32, ram: f32) {
-        let alto = cpu.max(ram) >= self.limite as f32;
-        if alto != self.alto {
-            self.alto = alto;
-            let estado = if alto {
-                "Umbral alcanzado"
-            } else {
-                "Recuperación"
-            };
-            let t = sysinfo::System::uptime();
-            self.avisos.push_front(format!("Equipo encendido {} h {:02} min {:02} s · {estado} · CPU {cpu:.1}% · RAM {ram:.1}%",t/3600,t/60%60,t%60));
-            self.avisos.truncate(50);
+        for (nombre, valor, alerta) in [
+            ("CPU", cpu, &mut self.alerta_cpu),
+            ("RAM", ram, &mut self.alerta_ram),
+        ] {
+            if alerta.actualizar(valor, self.limite) {
+                let estado = if alerta.activa {
+                    "Uso alto"
+                } else {
+                    "Recuperación"
+                };
+                let t = sysinfo::System::uptime();
+                self.avisos.push_front(format!(
+                    "Equipo encendido {} h {:02} min {:02} s · {estado} · {nombre} {valor:.1}%",
+                    t / 3600,
+                    t / 60 % 60,
+                    t % 60
+                ));
+                self.avisos.truncate(50);
+            }
         }
+    }
+}
+
+#[derive(Default)]
+pub struct Alerta {
+    pub activa: bool,
+    seguidas: u8,
+    limite: u8,
+}
+impl Alerta {
+    // Cada recurso confirma sus propios cambios. El margen evita parpadeos cerca del límite.
+    fn actualizar(&mut self, valor: f32, limite: u8) -> bool {
+        if self.limite != limite {
+            self.limite = limite;
+            self.seguidas = 0;
+        }
+        let cambiar = if self.activa {
+            valor <= f32::from(limite) - 5.
+        } else {
+            valor >= f32::from(limite)
+        };
+        if !cambiar {
+            self.seguidas = 0;
+            return false;
+        }
+        self.seguidas += 1;
+        if self.seguidas < 3 {
+            return false;
+        }
+        self.seguidas = 0;
+        self.activa = !self.activa;
+        true
     }
 }
 /// Representa las pantallas principales de PULZEH.
@@ -131,6 +172,37 @@ pub fn orden_estable(
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    #[test]
+    fn alertas_independientes_y_estables() {
+        let mut c = Centro {
+            limite: 85,
+            ..Default::default()
+        };
+        for _ in 0..5 {
+            c.registrar(86., 70.);
+            c.registrar(83., 90.);
+        }
+        assert!(c.avisos.is_empty());
+        for _ in 0..3 {
+            c.registrar(85., 65.);
+        }
+        assert!(c.alerta_cpu.activa && !c.alerta_ram.activa);
+        for n in [84., 85., 81., 79., 79., 83., 80., 80.] {
+            c.registrar(n, 70.);
+        }
+        assert_eq!(c.avisos.len(), 1);
+        c.registrar(80., 70.);
+        assert!(!c.alerta_cpu.activa);
+        assert_eq!(c.avisos.len(), 2);
+    }
+    #[test]
+    fn cambiar_limite_reinicia_confirmacion() {
+        let mut a = Alerta::default();
+        for limite in [85, 85, 90, 90] {
+            assert!(!a.actualizar(95., limite));
+        }
+        assert!(a.actualizar(95., 90));
+    }
     #[test]
     fn estabiliza_altas_bajas_y_pid_reutilizado() {
         let a = (sysinfo::Pid::from_u32(12), 1);

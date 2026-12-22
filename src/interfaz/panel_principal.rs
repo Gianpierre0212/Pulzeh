@@ -73,7 +73,7 @@ pub fn mostrar(
             // Reservamos el pie antes de medir el menú, incluso en ventanas bajas.
             let alto = ui.available_height();
             let compacto = alto < 670.;
-            let menu = (alto - 77.).max(1.);
+            let menu = (alto - 99.).max(1.);
             egui::ScrollArea::vertical()
                 .id_salt("menu")
                 .max_height(menu)
@@ -116,14 +116,11 @@ pub fn mostrar(
                             nueva_vista = Some(vista);
                         }
                     }
-                    if centro.alto {
-                        ui.colored_label(super::estilos::color_coral(), "Alerta de consumo");
-                    }
                 });
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                 use super::estilos::*;
                 let (r, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 60.),
+                    egui::vec2(ui.available_width(), 82.),
                     egui::Sense::hover(),
                 );
                 let p = ui.painter();
@@ -155,7 +152,23 @@ pub fn mostrar(
                     color_secundario(),
                 );
                 p.text(
-                    r.min + egui::vec2(12., 42.),
+                    r.min + egui::vec2(12., 41.),
+                    egui::Align2::LEFT_CENTER,
+                    match (centro.alerta_cpu.activa, centro.alerta_ram.activa) {
+                        (true, true) => "CPU y RAM altas",
+                        (true, false) => "CPU alta",
+                        (false, true) => "RAM alta",
+                        _ => "Sin alertas",
+                    },
+                    egui::FontId::proportional(13.),
+                    if centro.alerta_cpu.activa || centro.alerta_ram.activa {
+                        color_coral()
+                    } else {
+                        color_secundario()
+                    },
+                );
+                p.text(
+                    r.min + egui::vec2(12., 63.),
                     egui::Align2::LEFT_CENTER,
                     concat!("PULZEH   /   v", env!("CARGO_PKG_VERSION")),
                     egui::FontId::proportional(12.),
@@ -963,57 +976,85 @@ fn mostrar_hardware(
         );
     });
     ui.add_space(ESPACIADO_SECCION);
-    ui.label(
-        egui::RichText::new("Uso por núcleo lógico")
-            .size(19.0)
-            .strong(),
-    );
-    ui.add_space(9.0);
-
     tarjeta(ui, |ui| {
-        let n = if ui.available_width() > 860. { 4 } else { 3 };
+        use super::estilos::*;
+        ui.horizontal(|ui| {
+            ui.label(titular("Uso por núcleo lógico", 19.));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    titular(format!("CPU total   {:.1}%", sistema.cpu), 16.).color(color_acento()),
+                );
+            });
+        });
+        ui.colored_label(
+            color_secundario(),
+            "Lecturas instantáneas · Las alertas se calculan con la CPU total y la RAM.",
+        );
+        ui.add_space(8.);
+        if sistema.nucleos.is_empty() {
+            ui.label("Esperando datos del procesador…");
+            return;
+        }
+        // Mantenemos cada procesador en la misma celda aunque varíen sus cifras.
+        let n = ((ui.available_width() + 10.) / 185.).floor().clamp(1., 4.) as usize;
+        ui.spacing_mut().item_spacing = egui::vec2(10., 10.);
         for (fila, grupo) in sistema.nucleos.chunks(n).enumerate() {
             ui.columns(n, |columnas| {
                 for (i, cpu) in grupo.iter().enumerate() {
-                    let indice = fila * n + i;
-                    columnas[i].vertical(|ui| {
-                        let frecuencia = if cpu.frecuencia > 0 {
-                            format!("{} MHz", cpu.frecuencia)
-                        } else {
-                            "Sin frecuencia".to_string()
-                        };
-
-                        ui.horizontal(|ui| {
-                            ui.label(titular(format!("CPU {:02}", indice + 1), 15.));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        titular(format!("{:.1}%", cpu.uso), 15.)
-                                            .color(super::estilos::color_acento()),
-                                    );
-                                },
-                            );
-                        });
-
-                        ui.label(
-                            egui::RichText::new(frecuencia)
-                                .small()
-                                .color(super::estilos::color_secundario()),
+                    let ui = &mut columnas[i];
+                    let (r, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 77.),
+                        egui::Sense::hover(),
+                    );
+                    if !ui.is_rect_visible(r) {
+                        continue;
+                    }
+                    let p = ui.painter();
+                    p.rect_filled(r, 11., color_superficie_suave());
+                    let inicio = r.min + egui::vec2(12., 18.);
+                    p.text(
+                        inicio,
+                        egui::Align2::LEFT_CENTER,
+                        format!("CPU {:02}", fila * n + i + 1),
+                        egui::FontId::proportional(15.),
+                        color_texto(),
+                    );
+                    p.text(
+                        r.right_top() + egui::vec2(-12., 18.),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("{:.1}%", cpu.uso),
+                        egui::FontId::proportional(15.),
+                        color_acento(),
+                    );
+                    let pista = egui::Rect::from_min_size(
+                        inicio + egui::vec2(0., 16.),
+                        egui::vec2(r.width() - 24., 7.),
+                    );
+                    p.rect_filled(pista, 4., color_pista());
+                    let ancho = pista.width() * (cpu.uso / 100.).clamp(0., 1.);
+                    if ancho > 0. {
+                        p.rect_filled(
+                            egui::Rect::from_min_size(pista.min, egui::vec2(ancho, 7.)),
+                            4.,
+                            color_acento(),
                         );
-
-                        super::componentes::barra_progreso(
-                            ui,
-                            cpu.uso / 100.0,
-                            super::estilos::color_acento(),
-                        );
-                    });
+                    }
+                    let frecuencia = if cpu.frecuencia > 0 {
+                        format!("{} MHz", cpu.frecuencia)
+                    } else {
+                        "Sin frecuencia".into()
+                    };
+                    p.text(
+                        inicio + egui::vec2(0., 40.),
+                        egui::Align2::LEFT_CENTER,
+                        frecuencia,
+                        egui::FontId::proportional(13.),
+                        color_secundario(),
+                    );
                 }
             });
-            ui.add_space(7.);
         }
     });
-
     ui.add_space(ESPACIADO_SECCION);
     ui.label(
         egui::RichText::new("Volúmenes de almacenamiento")
@@ -1927,7 +1968,7 @@ fn diagnostico(
                                 ui.selectable_value(&mut c.ahorro, true, "Ahorro · 3 s");
                             });
                         } else {
-                            ui.label(titular("Alerta de CPU o RAM", 16.)).on_hover_text("Atención aparece cinco puntos antes del límite. Alto indica que se alcanzó el límite.");
+                            ui.label(titular("Alerta de CPU o RAM", 16.)).on_hover_text("El aviso lateral requiere tres lecturas seguidas en el límite o por encima. Se retira tras tres lecturas al menos cinco puntos por debajo.");
                             ui.spacing_mut().slider_width = ui.available_width() - 86.;
                             ui.add(egui::Slider::new(&mut c.limite, 50..=100).suffix("%"));
                         }

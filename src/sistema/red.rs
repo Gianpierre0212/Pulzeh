@@ -360,6 +360,47 @@ fn clasificar_interfaz(nombre: &str) -> &'static str {
     }
 }
 
+/// Latencia ICMP real (ms) mediante `IcmpSendEcho`. Devuelve `None` si el
+/// destino no responde o un firewall bloquea ICMP; nunca estima el valor.
+#[cfg(windows)]
+pub fn latencia_icmp(ipv4: [u8; 4]) -> Option<u32> {
+    use std::ffi::c_void;
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        ICMP_ECHO_REPLY, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho,
+    };
+    // SAFETY: el handle ICMP se crea y se cierra en esta función; el búfer de
+    // respuesta tiene el tamaño que espera IcmpSendEcho y vive hasta la llamada.
+    unsafe {
+        let handle = IcmpCreateFile();
+        if handle.is_null() {
+            return None;
+        }
+        let datos = [0u8; 16];
+        let mut respuesta = [0u8; 128];
+        let recibidos = IcmpSendEcho(
+            handle,
+            u32::from_ne_bytes(ipv4),
+            datos.as_ptr().cast::<c_void>(),
+            datos.len() as u16,
+            std::ptr::null(),
+            respuesta.as_mut_ptr().cast::<c_void>(),
+            respuesta.len() as u32,
+            1_000,
+        );
+        IcmpCloseHandle(handle);
+        if recibidos == 0 {
+            return None;
+        }
+        let eco = std::ptr::read_unaligned(respuesta.as_ptr().cast::<ICMP_ECHO_REPLY>());
+        (eco.Status == 0).then_some(eco.RoundTripTime)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn latencia_icmp(_ipv4: [u8; 4]) -> Option<u32> {
+    None
+}
+
 /// Calcula tasas de transferencia a partir de dos lecturas y el tiempo transcurrido.
 pub fn calcular_velocidades(
     lectura_anterior: &EstadisticasRed,
@@ -389,4 +430,61 @@ pub fn calcular_velocidades(
         }
     }
     (descarga / segundos, subida / segundos)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn interfaz(nombre: &str, recibidos: u64) -> InterfazRed {
+        InterfazRed {
+            nombre: nombre.into(),
+            tipo: "Ethernet",
+            activa: true,
+            estado: "Conectado",
+            velocidad_bajada_bps: 1_000_000_000,
+            velocidad_subida_bps: 1_000_000_000,
+            recibidos,
+            enviados: recibidos,
+            errores_recibidos: 0,
+            errores_enviados: 0,
+        }
+    }
+
+    fn estadisticas(recibidos: u64) -> EstadisticasRed {
+        EstadisticasRed {
+            interfaces: 1,
+            interfaces_fisicas_activas: 1,
+            resumen_fisico_confirmado: true,
+            recibidos,
+            enviados: recibidos,
+            descarga_bytes_segundo: 0.,
+            subida_bytes_segundo: 0.,
+            detalles_interfaces: vec![interfaz("Ethernet", recibidos)],
+            conexiones_tcp: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn calcula_velocidades_por_intervalo() {
+        let (bajada, subida) =
+            calcular_velocidades(&estadisticas(1_000), &estadisticas(3_000), 2.0);
+        assert_eq!((bajada, subida), (1_000., 1_000.));
+    }
+
+    #[test]
+    fn ignora_intervalos_nulos_o_interfaces_nuevas() {
+        assert_eq!(
+            calcular_velocidades(&estadisticas(1_000), &estadisticas(2_000), 0.0),
+            (0., 0.)
+        );
+        let nueva = super::EstadisticasRed {
+            detalles_interfaces: vec![interfaz("Wi-Fi", 900)],
+            ..estadisticas(900)
+        };
+        assert_eq!(
+            calcular_velocidades(&estadisticas(1_000), &nueva, 1.0),
+            (0., 0.)
+        );
+    }
 }

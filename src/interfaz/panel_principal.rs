@@ -1875,12 +1875,14 @@ fn mostrar_detalle_conexiones(ui: &mut egui::Ui, estadisticas: &EstadisticasRed)
             .or_insert_with(Vec::new)
             .push(conexion);
     }
+    let mut ordenadas: Vec<_> = conexiones_por_proceso.into_iter().collect();
+    ordenadas.sort_unstable_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.1.cmp(b.0.1)));
 
     egui::ScrollArea::vertical()
         .id_salt("lista_conexiones_tcp")
         .max_height(220.0)
         .show(ui, |ui| {
-            for ((pid, nombre), conexiones) in conexiones_por_proceso {
+            for ((pid, nombre), conexiones) in ordenadas {
                 ui.push_id(pid, |ui| {
                     ui.collapsing(
                         format!("{nombre} · PID {pid} · {} conexiones", conexiones.len()),

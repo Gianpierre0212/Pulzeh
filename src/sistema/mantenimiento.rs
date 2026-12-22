@@ -319,16 +319,30 @@ fn probar_conexion() -> String {
         return "No se pudo resolver www.microsoft.com. Revisa tu conexión y el DNS.".into();
     };
     let dns = t.elapsed().as_millis();
-    for dir in direcciones.take(4) {
+    let mut direcciones: Vec<_> = direcciones.take(4).collect();
+    let primera_ip = direcciones
+        .first()
+        .map_or_else(|| "sin dirección".into(), |d| d.ip().to_string());
+    let mut tcp = None;
+    for dir in direcciones.drain(..) {
         let t = Instant::now();
         if TcpStream::connect_timeout(&dir, std::time::Duration::from_secs(2)).is_ok() {
-            return format!(
-                "Resolución local {dns} ms · Conexión TCP a Microsoft {} ms",
-                t.elapsed().as_millis()
-            );
+            tcp = Some((dir.ip().to_string(), t.elapsed().as_millis()));
+            break;
         }
     }
-    format!("Resolución {dns} ms · No se logró conectar al puerto 443 de Microsoft")
+    let icmp = super::red::latencia_icmp([1, 1, 1, 1]).map_or_else(
+        || "ICMP a 1.1.1.1: sin respuesta (puede estar bloqueado por el firewall)".into(),
+        |ms| format!("ICMP a 1.1.1.1: {ms} ms"),
+    );
+    match tcp {
+        Some((ip, ms)) => format!(
+            "DNS www.microsoft.com → {primera_ip} en {dns} ms\nConexión TCP a Microsoft ({ip}:443) en {ms} ms\n{icmp}"
+        ),
+        None => format!(
+            "DNS www.microsoft.com → {primera_ip} en {dns} ms\nNo se logró conectar al puerto 443 de Microsoft\n{icmp}"
+        ),
+    }
 }
 
 // El recorte libera páginas residentes. Windows puede volver a cargarlas al instante.

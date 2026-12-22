@@ -74,8 +74,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Nueva categoría segura "Caché de miniaturas" (`%LOCALAPPDATA%\Microsoft\Windows\Explorer`, solo `thumbcache_*.db` e `iconcache_*.db`), con validación de ruta, atributos, tamaño, fechas y enlaces antes de eliminar; los archivos en uso se omiten.
 - [x] Análisis de almacenamiento del perfil: el escaneo de solo lectura contabiliza archivos y bytes por tipo (documentos, imágenes, vídeos, audio, comprimidos, instaladores, código/datos y otros) y muestra barras de proporción reales junto a los archivos grandes. Pruebas de clasificación y composición añadidas: 25 superadas, 1 ignorada.
 
-## FASE 7 — Internet y red ⏳
-- [ ] Mejorar diagnóstico DNS/latencia y consumo por aplicación dentro de lo verificable.
+## FASE 7 — Internet y red ✅
+- [x] Diagnóstico de conexión ampliado con datos reales: dirección IP y tiempo de resolución DNS, latencia TCP al puerto 443 de Microsoft y latencia ICMP a 1.1.1.1 con `IcmpSendEcho` (si el firewall bloquea ICMP se indica, sin estimar). El vaciado de DNS sigue siendo acción explícita con `ipconfig /flushdns` y se muestra el antes/después.
+- [x] Consumo por aplicación limitado a lo verificable: conexiones TCP activas por proceso (no bytes, indicado en la interfaz), agrupadas y ordenadas de mayor a menor número de conexiones. Pruebas de cálculo de velocidades y de interfaces nuevas añadidas: 27 superadas, 1 ignorada.
 
 ## FASE 8 — Hardware, temperaturas, batería y energía ⏳
 - [ ] Batería/energía ampliada (diseño/carga/desgaste si Windows lo informa).

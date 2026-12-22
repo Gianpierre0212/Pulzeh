@@ -785,7 +785,7 @@ fn contenido_herramienta(
                         .saturating_add(interfaz.errores_enviados)
                 ));
             }
-            ui.label("Si una página dejó de cargar, puedes descartar direcciones en caché. Mediremos la conexión a www.microsoft.com antes y después. Esto no aumenta el ancho de banda.");
+            ui.label("Si una página dejó de cargar, puedes descartar direcciones en caché. Se mide la resolución DNS y la conexión TCP a www.microsoft.com, más una prueba ICMP real a 1.1.1.1 (puede estar bloqueada). Esto no aumenta el ancho de banda.");
             ui.add_enabled_ui(a.tareas.red.is_none(), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Solo probar").clicked() {

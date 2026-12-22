@@ -78,8 +78,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Diagnóstico de conexión ampliado con datos reales: dirección IP y tiempo de resolución DNS, latencia TCP al puerto 443 de Microsoft y latencia ICMP a 1.1.1.1 con `IcmpSendEcho` (si el firewall bloquea ICMP se indica, sin estimar). El vaciado de DNS sigue siendo acción explícita con `ipconfig /flushdns` y se muestra el antes/después.
 - [x] Consumo por aplicación limitado a lo verificable: conexiones TCP activas por proceso (no bytes, indicado en la interfaz), agrupadas y ordenadas de mayor a menor número de conexiones. Pruebas de cálculo de velocidades y de interfaces nuevas añadidas: 27 superadas, 1 ignorada.
 
-## FASE 8 — Hardware, temperaturas, batería y energía ⏳
-- [ ] Batería/energía ampliada (diseño/carga/desgaste si Windows lo informa).
+## FASE 8 — Hardware, temperaturas, batería y energía ✅
+- [x] Batería ampliada con la interfaz nativa de batería (`CM_Get_Device_Interface_List_SizeW`/`ListW` + `IOCTL_BATTERY_QUERY_TAG`/`IOCTL_BATTERY_QUERY_INFORMATION`): capacidad de diseño, capacidad llena actual, carga restante, ciclos y salud estimada por capacidad, con aviso de que Windows puede limitar la carga máxima.
+- [x] Verificación real en esta laptop: diseño 63 041 mWh, máximo actual 58 247 mWh, restante 54 471 mWh, 73 ciclos, 94 % cargando. Si el firmware no expone diseño/ciclos se muestra "no disponibles". Pruebas: 28 superadas, 1 ignorada.
 
 ## FASE 9 — Inicio y herramientas adicionales ⏳
 - [ ] Gestor de aplicaciones de inicio (solo lectura + acciones autorizadas) si el tiempo lo permite.

@@ -3,13 +3,27 @@
 //! La batería solo se consulta y se muestra cuando Windows confirma que el
 //! equipo es un portátil (`BatteryPresent`). En equipos de escritorio el
 //! módulo no realiza ninguna lectura periódica de energía.
+use std::ffi::c_void;
 use std::mem::size_of;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
+use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
+    CM_Get_Device_Interface_ListW,
+};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Power::{
-    CallNtPowerInformation, GetSystemPowerStatus, SYSTEM_BATTERY_STATE, SYSTEM_POWER_STATUS,
-    SystemBatteryState,
+    BATTERY_INFORMATION, BATTERY_QUERY_INFORMATION, BATTERY_UNKNOWN_CAPACITY, BatteryInformation,
+    CallNtPowerInformation, GUID_DEVICE_BATTERY, GetSystemPowerStatus,
+    IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG, SYSTEM_BATTERY_STATE,
+    SYSTEM_POWER_STATUS, SystemBatteryState,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +35,129 @@ pub struct Bateria {
     pub tiempo_restante_min: Option<u32>,
     pub capacidad_max_mwh: Option<u32>,
     pub capacidad_restante_mwh: Option<u32>,
+    /// Capacidad de diseño y ciclos que expone el firmware de la batería.
+    pub capacidad_diseno_mwh: Option<u32>,
+    pub ciclos: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct InfoBateria {
+    diseno_mwh: Option<u32>,
+    llena_mwh: Option<u32>,
+    ciclos: Option<u32>,
+}
+
+fn capacidad_valida(valor: u32) -> Option<u32> {
+    (valor > 0 && valor != BATTERY_UNKNOWN_CAPACITY).then_some(valor)
+}
+
+fn interfaces_bateria() -> Vec<Vec<u16>> {
+    // SAFETY: primero se consulta el tamaño requerido y después se rellena un
+    // búfer de ese tamaño con las rutas UTF-16 de las interfaces de batería.
+    unsafe {
+        let mut largo = 0u32;
+        let estado = CM_Get_Device_Interface_List_SizeW(
+            &mut largo,
+            &GUID_DEVICE_BATTERY,
+            null(),
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+        );
+        if estado != 0 || largo == 0 {
+            return Vec::new();
+        }
+        let mut buffer = vec![0u16; largo as usize];
+        let estado = CM_Get_Device_Interface_ListW(
+            &GUID_DEVICE_BATTERY,
+            null(),
+            buffer.as_mut_ptr(),
+            largo,
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+        );
+        if estado != 0 {
+            return Vec::new();
+        }
+        buffer
+            .split(|&c| c == 0)
+            .filter(|ruta| !ruta.is_empty())
+            .map(|ruta| {
+                let mut terminada = ruta.to_vec();
+                terminada.push(0);
+                terminada
+            })
+            .collect()
+    }
+}
+
+fn leer_info_bateria() -> Option<InfoBateria> {
+    for ruta in interfaces_bateria() {
+        // SAFETY: las rutas están terminadas en cero; el handle se valida y se
+        // cierra en todas las salidas. Los IOCTL usan estructuras locales del
+        // tamaño exacto y búferes de salida válidos.
+        unsafe {
+            let mut handle = CreateFileW(
+                ruta.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                null_mut(),
+            );
+            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+                handle = CreateFileW(
+                    ruta.as_ptr(),
+                    GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    null(),
+                    OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL,
+                    null_mut(),
+                );
+            }
+            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+                continue;
+            }
+            let mut tag = 0u32;
+            let mut devueltos = 0u32;
+            let espera = 0u32;
+            let tag_ok = DeviceIoControl(
+                handle,
+                IOCTL_BATTERY_QUERY_TAG,
+                (&espera as *const u32).cast::<c_void>(),
+                size_of::<u32>() as u32,
+                (&mut tag as *mut u32).cast::<c_void>(),
+                size_of::<u32>() as u32,
+                &mut devueltos,
+                null_mut(),
+            ) != 0;
+            let mut info = BATTERY_INFORMATION::default();
+            let consulta = BATTERY_QUERY_INFORMATION {
+                BatteryTag: tag,
+                InformationLevel: BatteryInformation,
+                AtRate: 0,
+            };
+            let info_ok = tag_ok
+                && DeviceIoControl(
+                    handle,
+                    IOCTL_BATTERY_QUERY_INFORMATION,
+                    (&consulta as *const BATTERY_QUERY_INFORMATION).cast::<c_void>(),
+                    size_of::<BATTERY_QUERY_INFORMATION>() as u32,
+                    (&mut info as *mut BATTERY_INFORMATION).cast::<c_void>(),
+                    size_of::<BATTERY_INFORMATION>() as u32,
+                    &mut devueltos,
+                    null_mut(),
+                ) != 0;
+            CloseHandle(handle);
+            if info_ok {
+                return Some(InfoBateria {
+                    diseno_mwh: capacidad_valida(info.DesignedCapacity),
+                    llena_mwh: capacidad_valida(info.FullChargedCapacity),
+                    ciclos: (info.CycleCount > 0).then_some(info.CycleCount),
+                });
+            }
+        }
+    }
+    None
 }
 
 fn estado_sistema() -> Option<SYSTEM_BATTERY_STATE> {
@@ -69,14 +206,17 @@ pub fn bateria() -> Option<Bateria> {
         .then_some(energia.BatteryLifeTime)
         .filter(|v| *v != u32::MAX && *v > 0)
         .map(|v| v / 60);
+    let info = leer_info_bateria().unwrap_or_default();
     Some(Bateria {
         conectado: estado.AcOnLine,
         porcentaje,
         cargando: estado.Charging,
         descargando: estado.Discharging,
         tiempo_restante_min,
-        capacidad_max_mwh: capacidad_real(estado.MaxCapacity),
+        capacidad_max_mwh: capacidad_real(estado.MaxCapacity).or(info.llena_mwh),
         capacidad_restante_mwh: capacidad_real(estado.RemainingCapacity),
+        capacidad_diseno_mwh: info.diseno_mwh,
+        ciclos: info.ciclos,
     })
 }
 
@@ -115,12 +255,8 @@ impl Bateria {
     }
 
     pub fn detalle_capacidad(&self) -> String {
-        match (
-            self.capacidad_restante_mwh,
-            self.capacidad_max_mwh,
-            self.capacidad_max_mwh,
-        ) {
-            (Some(restante), Some(maxima), Some(_)) if maxima > 0 => {
+        let mut texto = match (self.capacidad_restante_mwh, self.capacidad_max_mwh) {
+            (Some(restante), Some(maxima)) if maxima > 0 => {
                 let uso = (restante as f64 / maxima as f64 * 100.).clamp(0., 100.);
                 format!(
                     "Carga {:.1} Wh de {:.1} Wh · {:.0}% de la capacidad máxima",
@@ -129,9 +265,24 @@ impl Bateria {
                     uso
                 )
             }
-            (_, Some(maxima), _) => format!("Capacidad máxima {:.1} Wh", maxima as f64 / 1000.),
+            (_, Some(maxima)) => format!("Capacidad máxima {:.1} Wh", maxima as f64 / 1000.),
             _ => "Capacidad en mWh no disponible".into(),
+        };
+        if let Some(diseno) = self.capacidad_diseno_mwh {
+            texto.push_str(&format!(" · Diseño {:.1} Wh", diseno as f64 / 1000.));
+            if let Some(maxima) = self.capacidad_max_mwh.filter(|m| *m > 0) {
+                let salud = (maxima as f64 / diseno as f64 * 100.).clamp(0., 100.);
+                texto.push_str(&format!(
+                    " · Salud estimada por capacidad {salud:.0}% (Windows puede limitar la carga máxima)"
+                ));
+            }
+        } else {
+            texto.push_str(" · Diseño y desgaste no disponibles por API nativa");
         }
+        if let Some(ciclos) = self.ciclos {
+            texto.push_str(&format!(" · {ciclos} ciclos"));
+        }
+        texto
     }
 }
 
@@ -164,5 +315,33 @@ mod pruebas {
         use windows_sys::Win32::System::Power::BATTERY_CAPACITY_RELATIVE;
         assert_eq!(capacidad_real(BATTERY_CAPACITY_RELATIVE | 10), None);
         assert_eq!(capacidad_real(50_000), Some(50_000));
+        assert_eq!(capacidad_valida(0), None);
+        assert_eq!(capacidad_valida(BATTERY_UNKNOWN_CAPACITY), None);
+        assert_eq!(capacidad_valida(45_000), Some(45_000));
+    }
+
+    #[test]
+    fn detalle_incluye_diseno_y_ciclos_si_existen() {
+        let b = Bateria {
+            conectado: true,
+            porcentaje: Some(80),
+            cargando: false,
+            descargando: false,
+            tiempo_restante_min: None,
+            capacidad_max_mwh: Some(45_000),
+            capacidad_restante_mwh: Some(36_000),
+            capacidad_diseno_mwh: Some(50_000),
+            ciclos: Some(120),
+        };
+        let texto = b.detalle_capacidad();
+        assert!(texto.contains("Diseño 50.0 Wh"));
+        assert!(texto.contains("Salud estimada por capacidad 90%"));
+        assert!(texto.contains("120 ciclos"));
+        let sin = Bateria {
+            capacidad_diseno_mwh: None,
+            ciclos: None,
+            ..b
+        };
+        assert!(sin.detalle_capacidad().contains("no disponibles"));
     }
 }

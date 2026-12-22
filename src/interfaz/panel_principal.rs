@@ -50,7 +50,7 @@ pub fn mostrar(
     centro: &mut crate::modelos::Centro,
 ) -> Option<Vista> {
     let mut nueva_vista = None;
-    let ancho_logo = 104.0;
+    let ancho_logo = 96.0;
     let tamano_original_logo = logo_pulzeh.size_vec2();
     let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
 
@@ -67,11 +67,21 @@ pub fn mostrar(
             ui.vertical(|ui| {
                 ui.add_space(8.0);
                 ui.vertical_centered(|ui| {
-                    ui.add(
-                        egui::Image::new(logo_pulzeh)
-                            // Conservamos la proporción del PNG para evitar deformar el logotipo.
-                            .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
-                    );
+                    egui::Frame::new()
+                        .fill(if super::estilos::es_claro() {
+                            egui::Color32::from_rgb(12, 22, 34)
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        })
+                        .corner_radius(12)
+                        .inner_margin(6)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Image::new(logo_pulzeh)
+                                    // Conservamos la proporción del PNG para evitar deformar el logotipo.
+                                    .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
+                            );
+                        });
                     ui.label(
                         egui::RichText::new("CONTROL DEL SISTEMA")
                             .size(10.0)
@@ -167,71 +177,87 @@ pub fn mostrar(
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_fondo())
-                .inner_margin(egui::Margin::same(22)),
+                .inner_margin(egui::Margin::symmetric(7, 0)),
         )
         .show(contexto, |ui| {
+            // El carril tiene ancho fijo para que las tarjetas no salten al aparecer la barra.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+            ui.spacing_mut().scroll.bar_width = 7.;
+            ui.spacing_mut().scroll.floating_allocated_width = 0.;
+            ui.spacing_mut().scroll.floating_width = 4.;
             egui::ScrollArea::vertical()
                 .id_salt(("contenido_principal", vista_actual as u8))
                 .auto_shrink([false, false])
-                .show(ui, |ui| match vista_actual {
-                    Vista::Inicio => {
-                        nueva_vista = nueva_vista.or_else(|| {
-                            inicio(
-                                ui,
-                                centro,
-                                sistema,
-                                estadisticas_red,
-                                historial_cpu,
-                                historial_memoria,
-                                filtro_procesos,
-                                componentes,
-                                discos,
-                            )
+                .show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(15, 22))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            match vista_actual {
+                                Vista::Inicio => {
+                                    nueva_vista = nueva_vista.or_else(|| {
+                                        inicio(
+                                            ui,
+                                            centro,
+                                            sistema,
+                                            estadisticas_red,
+                                            historial_cpu,
+                                            historial_memoria,
+                                            filtro_procesos,
+                                            componentes,
+                                            discos,
+                                        )
+                                    });
+                                }
+                                Vista::Dashboard => {
+                                    mostrar_dashboard(
+                                        ui,
+                                        cpu_sin_datos,
+                                        uso_cpu_actual,
+                                        promedio_cpu,
+                                        porcentaje_memoria,
+                                        memoria_usada_gb,
+                                        memoria_total_gb,
+                                        estado_cpu,
+                                        estado_memoria,
+                                        estado_general,
+                                        historial_cpu,
+                                        historial_memoria,
+                                        nombre_sistema,
+                                        version_sistema,
+                                        estadisticas_red,
+                                        centro,
+                                    );
+                                }
+                                Vista::Centro => diagnostico(
+                                    ui,
+                                    centro,
+                                    historial_cpu,
+                                    historial_memoria,
+                                    sistema,
+                                ),
+                                Vista::Hardware => {
+                                    mostrar_hardware(
+                                        ui,
+                                        sistema,
+                                        nombre_sistema,
+                                        version_sistema,
+                                        memoria_usada_gb,
+                                        memoria_total_gb,
+                                        discos,
+                                        componentes,
+                                        centro,
+                                    );
+                                }
+                                Vista::Procesos => mostrar_pantalla_procesos(
+                                    ui,
+                                    sistema,
+                                    filtro_procesos,
+                                    centro,
+                                    estadisticas_red,
+                                ),
+                            }
                         });
-                    }
-                    Vista::Dashboard => {
-                        mostrar_dashboard(
-                            ui,
-                            cpu_sin_datos,
-                            uso_cpu_actual,
-                            promedio_cpu,
-                            porcentaje_memoria,
-                            memoria_usada_gb,
-                            memoria_total_gb,
-                            estado_cpu,
-                            estado_memoria,
-                            estado_general,
-                            historial_cpu,
-                            historial_memoria,
-                            nombre_sistema,
-                            version_sistema,
-                            estadisticas_red,
-                            centro,
-                        );
-                    }
-                    Vista::Centro => {
-                        diagnostico(ui, centro, historial_cpu, historial_memoria, sistema)
-                    }
-                    Vista::Hardware => {
-                        mostrar_hardware(
-                            ui,
-                            sistema,
-                            nombre_sistema,
-                            version_sistema,
-                            memoria_usada_gb,
-                            memoria_total_gb,
-                            discos,
-                            componentes,
-                            centro,
-                        );
-                    }
-                    Vista::Procesos => mostrar_pantalla_procesos(
-                        ui,
-                        sistema,
-                        filtro_procesos,
-                        centro,
-                        estadisticas_red,
-                    ),
                 });
         });
 
@@ -660,8 +686,8 @@ fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Op
     use super::estilos::*;
     let (icono, color) = match titulo {
         "Hardware" => (Icono::Hardware, color_memoria()),
-        "Aplicaciones y procesos" => (Icono::Lista, egui::Color32::from_rgb(255, 187, 106)),
-        "Preferencias y actividad" => (Icono::Brillo, egui::Color32::from_rgb(204, 163, 255)),
+        "Aplicaciones y procesos" => (Icono::Lista, super::estilos::color_coral()),
+        "Preferencias y actividad" => (Icono::Brillo, super::estilos::color_violeta()),
         _ => (Icono::Procesos, color_acento()),
     };
     ui.horizontal(|ui| {
@@ -902,7 +928,7 @@ fn mostrar_hardware(
                 || "Actividad no disponible".into(),
                 |v| format!("Motor más ocupado · {v:.1}%"),
             ),
-            egui::Color32::from_rgb(188, 158, 255),
+            super::estilos::color_violeta(),
         );
     });
     ui.add_space(ESPACIADO_SECCION);
@@ -1089,7 +1115,7 @@ fn mostrar_pantalla_procesos(
             "CONEXIONES TCP",
             &red.conexiones_tcp.len().to_string(),
             &format!("{} procesos en el equipo", procesos.len()),
-            egui::Color32::from_rgb(242, 181, 114),
+            super::estilos::color_coral(),
         );
     });
     ui.add_space(10.);
@@ -1708,7 +1734,11 @@ fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
             offset: [0, 4],
             blur: 15,
             spread: 0,
-            color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 52),
+            color: egui::Color32::from_black_alpha(if super::estilos::es_claro() {
+                14
+            } else {
+                52
+            }),
         })
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
@@ -1764,7 +1794,30 @@ fn diagnostico(
         "Ajusta la frecuencia, las alertas y los informes de esta sesión.",
         None,
     );
-    ui.add_space(15.);
+    ui.add_space(12.);
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Apariencia", 17.));
+            for (claro, nombre) in [(false, "Oscuro"), (true, "Claro")] {
+                ui.selectable_value(&mut c.claro, claro, nombre);
+            }
+            ui.add_space(12.);
+            ui.checkbox(&mut c.reducir_movimiento, "Reducir movimiento")
+                .on_hover_text("Pausa las ondas y el pulso de Inicio");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for color in [
+                    super::estilos::color_coral(),
+                    super::estilos::color_violeta(),
+                    super::estilos::color_memoria(),
+                    super::estilos::color_acento(),
+                ] {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(15., 15.), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 7., color);
+                }
+            });
+        });
+    });
+    ui.add_space(12.);
     ui.columns(2, |cols| {
         for (col, datos, nombre, color) in [
             (&cpu, "CPU", super::estilos::color_acento()),

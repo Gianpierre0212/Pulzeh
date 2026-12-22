@@ -51,7 +51,8 @@ impl AplicacionPulzeh {
         let logo_pulzeh =
             contexto.load_texture("logo_pulzeh", color_logo, egui::TextureOptions::LINEAR);
 
-        interfaz::estilos::aplicar(contexto);
+        let centro = modelos::Centro::cargar();
+        interfaz::estilos::aplicar(contexto, centro.claro);
         let mut sistema = System::new();
         sistema.refresh_cpu_all();
         sistema.refresh_memory();
@@ -71,7 +72,7 @@ impl AplicacionPulzeh {
         let componentes = Components::new();
 
         Self {
-            centro: modelos::Centro::cargar(),
+            centro,
             motor: sistema::rendimiento::vigilar_gpu(),
             gpu: None,
             logo_pulzeh,
@@ -287,6 +288,10 @@ impl eframe::App for AplicacionPulzeh {
             contexto.request_repaint();
         }
 
+        if self.centro.claro != interfaz::estilos::es_claro() {
+            interfaz::estilos::aplicar(contexto, self.centro.claro);
+            contexto.request_repaint();
+        }
         if self.pendiente {
             return;
         }

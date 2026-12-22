@@ -46,10 +46,10 @@ pub fn estado_general(estado_cpu: &str, estado_memoria: &str) -> &'static str {
 /// Devuelve el color correspondiente a un estado general.
 pub fn color_nombre_estado(estado: &str) -> egui::Color32 {
     match estado {
-        "Alto" => egui::Color32::from_rgb(220, 80, 80),
-        "Atención" => egui::Color32::from_rgb(235, 190, 70),
-        "Normal" => egui::Color32::from_rgb(55, 211, 120),
-        _ => egui::Color32::from_rgb(137, 149, 163),
+        "Alto" => super::estilos::tono([255, 123, 130], [167, 26, 50]),
+        "Atención" => super::estilos::color_ambar(),
+        "Normal" => super::estilos::tono([55, 211, 120], [0, 103, 62]),
+        _ => super::estilos::color_secundario(),
     }
 }
 

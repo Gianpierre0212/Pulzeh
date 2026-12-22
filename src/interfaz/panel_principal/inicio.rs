@@ -24,7 +24,7 @@ pub(super) fn titular(t: impl Into<String>, tam: f32) -> RichText {
 
 pub(super) fn accion(ui: &mut Ui, t: &str) -> bool {
     ui.add(
-        egui::Button::new(titular(t, 14.).color(Color32::from_rgb(9, 30, 35)))
+        egui::Button::new(titular(t, 14.).color(color_fondo()))
             .fill(color_acento())
             .min_size(vec2(136., 38.))
             .corner_radius(10),
@@ -51,40 +51,69 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
     let revisando = a.actual.is_some() && n < 5;
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 193.), egui::Sense::hover());
     let p = ui.painter_at(area);
-    p.rect_filled(area, 20, Color32::from_rgb(14, 34, 52));
-    // Ondas vectoriales en la zona libre de la portada. Solo avanzan al recoger muestras.
-    let fase = cpu.last().copied().unwrap_or_default() * 0.025;
-    for j in 0..26 {
-        let k = j as f32 / 25.;
-        let curva = (0..=90)
-            .map(|i| {
-                let x = i as f32 / 90.;
-                let altura = (x * 8. + fase + 2.3 * k).sin() * 37. * x + (k - 0.5) * 61. * x;
-                pos2(
-                    area.left() + area.width() * (0.615 + 0.38 * x),
-                    area.center().y + altura,
-                )
-            })
-            .collect();
-        p.add(egui::Shape::line(
-            curva,
-            Stroke::new(
-                1_f32,
-                Color32::from_rgba_unmultiplied(55, (150. + 92. * k) as u8, 238, 42),
-            ),
-        ));
+    p.rect_filled(area, 20, tono([14, 34, 52], [226, 245, 248]));
+    // El reloj visual es independiente de la frecuencia de muestreo.
+    let animar = !c.reducir_movimiento
+        && !c.ahorro
+        && a.herramienta.is_none()
+        && ui.is_rect_visible(area)
+        && ui.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false));
+    // Conserva la fase al perder el foco, minimizar o abrir una herramienta.
+    let reloj = ui.id().with("onda_diagnostico");
+    let dt = ui.input(|i| i.unstable_dt.min(0.05));
+    let fase = ui.data_mut(|datos| {
+        let valor = datos.get_temp_mut_or_default::<f32>(reloj);
+        if animar {
+            *valor = (*valor + dt * 1.65) % std::f32::consts::TAU;
+        }
+        *valor
+    });
+    if animar {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
+    }
+    let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
+    let onda = egui::Rect::from_min_max(
+        pos2(area.left() + area.width() * 0.61, area.top()),
+        area.max,
+    );
+    let ondas = p.with_clip_rect(onda);
+    if ui.is_rect_visible(onda) {
+        for j in 0..16 {
+            let k = j as f32 / 15.;
+            let curva = (0..=60)
+                .map(|i| {
+                    let x = i as f32 / 60.;
+                    let altura = (x * 8. - fase + 2.3 * k).sin() * 37. * x + (k - 0.5) * 61. * x;
+                    pos2(
+                        onda.left() + x * (onda.width() - 5.),
+                        area.center().y + altura,
+                    )
+                })
+                .collect();
+            let tinta = if j < 4 {
+                color_coral()
+            } else if j < 10 {
+                color_memoria()
+            } else {
+                color_acento()
+            };
+            ondas.add(egui::Shape::line(
+                curva,
+                Stroke::new(1.1_f32, tinta.gamma_multiply(0.29)),
+            ));
+        }
     }
     p.rect_stroke(
         area,
         20,
-        Stroke::new(1_f32, Color32::from_rgb(32, 73, 93)),
+        Stroke::new(1_f32, tono([32, 73, 93], [174, 213, 220])),
         egui::StrokeKind::Inside,
     );
-    let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
-    for i in (1..=22).rev() {
+    for i in (1..=12).rev() {
         p.circle_filled(
             centro,
-            i as f32 * 8.,
+            i as f32 * 12.,
             Color32::from_rgba_unmultiplied(23, 204, 193, 4),
         );
     }
@@ -105,7 +134,12 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
             Stroke::new(2_f32, color),
         );
     }
-    p.circle_filled(centro, 54., Color32::from_rgb(15, 34, 48));
+    let punta = centro + egui::Vec2::angled(fase - std::f32::consts::FRAC_PI_2) * 67.;
+    if n == 0 && a.actual.is_none() {
+        p.circle_filled(punta, 8., color_coral().gamma_multiply(0.2));
+        p.circle_filled(punta, 4., color_coral());
+    }
+    p.circle_filled(centro, 54., tono([15, 34, 48], [247, 254, 255]));
     let puntos = if n == 5 {
         vec![(-21., 0.), (-5., 15.), (23., -15.)]
     } else {
@@ -160,7 +194,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
         } else {
             "Revisa CPU, memoria y espacio libre en cinco muestras.".into()
         };
-        ui.label(RichText::new(descripcion).color(Color32::from_rgb(195, 212, 223)));
+        ui.label(RichText::new(descripcion).color(color_secundario()));
         ui.add_space(4.);
         if revisando {
             super::super::componentes::barra_progreso(ui, n as f32 / 5., color_acento());
@@ -194,7 +228,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
     }
     ui.add_space(4.);
     ui.columns(4, |cols| {
-        let gpu = Color32::from_rgb(201, 156, 255);
+        let gpu = color_violeta();
         for (i, (titulo, valor, color, serie)) in [
             ("Procesador", cpu.last().copied(), color_acento(), cpu),
             ("Memoria", ram.last().copied(), color_memoria(), ram),
@@ -202,7 +236,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
             (
                 "Disco libre",
                 crate::sistema::asistente::espacio_libre(discos).map(|b| b as f32 / 1000000000.),
-                Color32::from_rgb(252, 184, 105),
+                color_ambar(),
                 &[][..],
             ),
         ]
@@ -324,7 +358,7 @@ pub(super) fn inicio(
             "Limpiar disco",
             "Archivos temporales",
             Icono::Disco,
-            Color32::from_rgb(255, 188, 104),
+            color_coral(),
         ),
         (
             2,
@@ -338,7 +372,7 @@ pub(super) fn inicio(
             "Temperaturas",
             "Sensores en vivo",
             Icono::Termometro,
-            Color32::from_rgb(247, 150, 188),
+            color_rosa(),
         ),
     ];
     ui.columns(4, |cols| {
@@ -347,7 +381,11 @@ pub(super) fn inicio(
                 ui.allocate_exact_size(vec2(ui.available_width(), 100.), egui::Sense::click());
             res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, nombre));
             let activo = res.hovered() || res.has_focus();
-            let avance = ui.ctx().animate_bool_with_time(res.id, activo, 0.16);
+            let avance = if c.reducir_movimiento {
+                f32::from(activo)
+            } else {
+                ui.ctx().animate_bool_with_time(res.id, activo, 0.16)
+            };
             let p = ui.painter_at(r);
             p.rect_filled(r, 16, color_superficie());
             p.rect_filled(
@@ -837,7 +875,7 @@ pub(super) fn sensores(ui: &mut Ui, t: &Tareas, componentes: &sysinfo::Component
                     ui.horizontal(|ui| {
                         ui.label(nombre);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(titular(valor, 21.).color(Color32::from_rgb(247, 150, 188)));
+                            ui.label(titular(valor, 21.).color(color_rosa()));
                         });
                     });
                 } else {
@@ -899,7 +937,7 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
         .map(|v| v.bytes)
         .sum();
     if t.confirmar {
-        ui.colored_label(Color32::from_rgb(255,174,111),format!("Se eliminarán definitivamente {cantidad} archivos ({}) sin pasar por la papelera. Incluye la selección de todas las páginas.",formatear_bytes(bytes)));
+        ui.colored_label(color_ambar(),format!("Se eliminarán definitivamente {cantidad} archivos ({}) sin pasar por la papelera. Incluye la selección de todas las páginas.",formatear_bytes(bytes)));
         egui::ScrollArea::vertical()
             .id_salt("confirmar_archivos")
             .max_height(140.)
@@ -918,8 +956,10 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
             }
             if ui
                 .add(
-                    egui::Button::new("Eliminar definitivamente")
-                        .fill(Color32::from_rgb(146, 42, 57)),
+                    egui::Button::new(
+                        RichText::new("Eliminar definitivamente").color(Color32::WHITE),
+                    )
+                    .fill(Color32::from_rgb(146, 42, 57)),
                 )
                 .clicked()
             {
@@ -970,8 +1010,7 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
                         ui.add_sized(
                             [115., 24.],
                             egui::Label::new(
-                                titular(formatear_bytes(tamano), 15.)
-                                    .color(Color32::from_rgb(255, 188, 104)),
+                                titular(formatear_bytes(tamano), 15.).color(color_ambar()),
                             ),
                         );
                         ui.weak(format!("{marcados} de {total} seleccionados"));
@@ -1081,10 +1120,10 @@ fn asistente(
     red: &EstadisticasRed,
 ) -> Option<usize> {
     let mut destino = None;
-    let violeta = Color32::from_rgb(188, 167, 255);
+    let violeta = color_violeta();
     let marco = egui::Frame::new()
-        .fill(Color32::from_rgb(21, 29, 51))
-        .stroke(Stroke::new(1_f32, Color32::from_rgb(60, 68, 104)))
+        .fill(tono([21, 29, 51], [244, 242, 255]))
+        .stroke(Stroke::new(1_f32, tono([60, 68, 104], [204, 198, 233])))
         .corner_radius(19)
         .inner_margin(18);
     marco.show(ui, |ui| {
@@ -1177,8 +1216,8 @@ fn asistente(
                 let color = match tema {
                     0 => color_acento(),
                     2 | 1 => color_memoria(),
-                    6 => Color32::from_rgb(255, 156, 197),
-                    3 => Color32::from_rgb(255, 194, 123),
+                    6 => color_rosa(),
+                    3 => color_ambar(),
                     _ => violeta,
                 };
                 if ui
@@ -1208,8 +1247,22 @@ fn asistente(
         }
         if !a.historial.is_empty() {
             ui.add_space(4.);
+            let mut borrar = false;
+            ui.horizontal(|ui| {
+                if ui.button("Nueva consulta").clicked() {
+                    ui.memory_mut(|m| m.request_focus(id));
+                    a.consulta.clear();
+                }
+                if ui.button("Limpiar historial").clicked() {
+                    borrar = true;
+                }
+            });
+            if borrar {
+                a.historial.clear();
+                return;
+            }
             let (pregunta, temas, respuesta) = &a.historial[0];
-            let resultado = egui::Frame::new()
+            egui::Frame::new()
                 .inner_margin(14)
                 .corner_radius(12)
                 .fill(color_barra_lateral())
@@ -1241,21 +1294,12 @@ fn asistente(
                         }
                     });
                 });
+
             if enviar {
-                resultado.response.scroll_to_me(None);
-            }
-            let mut borrar = false;
-            ui.horizontal(|ui| {
-                if ui.button("Nueva consulta").clicked() {
-                    ui.memory_mut(|m| m.request_focus(id));
-                    a.consulta.clear();
-                }
-                if ui.button("Limpiar historial").clicked() {
-                    borrar = true;
-                }
-            });
-            if borrar {
-                a.historial.clear();
+                ui.scroll_to_rect(
+                    egui::Rect::from_min_size(ui.cursor().min, vec2(1., 40.)),
+                    None,
+                );
             }
             if a.historial.len() > 1 {
                 ui.collapsing("Consultas anteriores de esta sesión", |ui| {

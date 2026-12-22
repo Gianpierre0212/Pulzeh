@@ -21,6 +21,8 @@ pub struct Centro {
     pub gpu: String,
     pub mensaje: String,
     pub ahorro: bool,
+    pub claro: bool,
+    pub reducir_movimiento: bool,
 }
 
 impl Centro {
@@ -37,6 +39,8 @@ impl Centro {
                 .unwrap_or(85)
                 .clamp(50, 100);
             datos.ahorro = campos.next() == Some("1");
+            datos.claro = campos.next() == Some("1");
+            datos.reducir_movimiento = campos.next() == Some("1");
         }
         datos
     }
@@ -49,7 +53,13 @@ impl Centro {
     pub fn guardar(&mut self) {
         self.mensaje = match std::fs::write(
             Self::ruta(),
-            format!("{} {}", self.limite, u8::from(self.ahorro)),
+            format!(
+                "{} {} {} {}",
+                self.limite,
+                u8::from(self.ahorro),
+                u8::from(self.claro),
+                u8::from(self.reducir_movimiento)
+            ),
         ) {
             Ok(()) => "Preferencias guardadas".into(),
             Err(e) => format!("No se pudo guardar: {e}"),

@@ -56,32 +56,31 @@ pub fn mostrar(
 
     egui::SidePanel::left("navegacion_pulzeh")
         .resizable(false)
+        .show_separator_line(!super::estilos::es_claro())
         .exact_width(197.0)
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_barra_lateral())
                 .inner_margin(egui::Margin::same(16))
-                .stroke(egui::Stroke::new(1.0_f32, super::estilos::color_borde())),
+                .stroke(if super::estilos::es_claro() {
+                    egui::Stroke::NONE
+                } else {
+                    egui::Stroke::new(1.0_f32, super::estilos::color_borde())
+                }),
         )
         .show(contexto, |ui| {
             ui.vertical(|ui| {
                 ui.add_space(8.0);
                 ui.vertical_centered(|ui| {
-                    egui::Frame::new()
-                        .fill(if super::estilos::es_claro() {
-                            egui::Color32::from_rgb(12, 22, 34)
-                        } else {
-                            egui::Color32::TRANSPARENT
-                        })
-                        .corner_radius(12)
-                        .inner_margin(6)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Image::new(logo_pulzeh)
-                                    // Conservamos la proporción del PNG para evitar deformar el logotipo.
-                                    .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
-                            );
-                        });
+                    // El PNG es transparente. El tinte conserva su alfa y da contraste al texto claro.
+                    let tinta = super::estilos::tono([255, 255, 255], [18, 106, 125]);
+                    ui.add_space(6.);
+                    ui.add(
+                        egui::Image::new(logo_pulzeh)
+                            .tint(tinta)
+                            .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
+                    );
+                    ui.add_space(3.);
                     ui.label(
                         egui::RichText::new("CONTROL DEL SISTEMA")
                             .size(10.0)
@@ -273,11 +272,21 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, seleccionado, titulo)
     });
 
+    let acento = match icono {
+        Icono::Hardware => super::estilos::color_memoria(),
+        Icono::Lista => super::estilos::color_coral(),
+        Icono::Brillo => super::estilos::color_violeta(),
+        _ => super::estilos::color_acento(),
+    };
     let pintor = ui.painter();
     let fondo = if seleccionado {
-        super::estilos::color_seleccion()
+        acento.gamma_multiply(if super::estilos::es_claro() {
+            0.10
+        } else {
+            0.15
+        })
     } else if respuesta.hovered() {
-        super::estilos::color_superficie_suave()
+        acento.gamma_multiply(0.07)
     } else {
         egui::Color32::TRANSPARENT
     };
@@ -291,12 +300,12 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
                 rectangulo.left_bottom() + egui::vec2(4.0, -9.0),
             ),
             egui::CornerRadius::same(2),
-            super::estilos::color_acento(),
+            acento,
         );
     }
 
-    let color_icono = if seleccionado {
-        super::estilos::color_acento()
+    let color_icono = if seleccionado || respuesta.hovered() {
+        acento
     } else {
         super::estilos::color_secundario()
     };
@@ -310,7 +319,11 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
         egui::Align2::LEFT_CENTER,
         titulo,
         egui::FontId::proportional(15.0),
-        super::estilos::color_texto(),
+        if seleccionado {
+            acento
+        } else {
+            super::estilos::color_texto()
+        },
     );
     respuesta
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1023,7 +1036,7 @@ fn mostrar_hardware(
                     if uso >= 0.9 {
                         super::componentes::color_nombre_estado("Atención")
                     } else {
-                        super::estilos::color_memoria()
+                        super::estilos::color_coral()
                     },
                 );
             });
@@ -1372,7 +1385,7 @@ fn mostrar_pantalla_procesos(
                 texto,
                 egui::FontId::proportional(14.),
                 if res.hovered() || orden == centro.orden {
-                    color_acento()
+                    color_coral()
                 } else {
                     color_secundario()
                 },
@@ -1404,7 +1417,7 @@ fn mostrar_pantalla_procesos(
             let activo = centro.seleccionado == Some(clave);
             let pintor = ui.painter_at(r);
             let fondo = if activo {
-                color_seleccion()
+                color_coral().gamma_multiply(0.12)
             } else if res.hovered() {
                 color_superficie_suave()
             } else if i % 2 == 0 {
@@ -1422,7 +1435,11 @@ fn mostrar_pantalla_procesos(
                 (formatear_bytes(p.bytes), color_memoria()),
                 (
                     tcp.get(&clave.0).copied().unwrap_or(0).to_string(),
-                    color_texto(),
+                    if tcp.contains_key(&clave.0) {
+                        color_coral()
+                    } else {
+                        color_secundario()
+                    },
                 ),
             ]
             .into_iter()
@@ -1524,7 +1541,7 @@ fn mostrar_tarjeta_red(
                 Icono::Subida,
                 "Subida",
                 &formatear_velocidad_red(estadisticas.subida_bytes_segundo),
-                super::estilos::color_memoria(),
+                super::estilos::color_coral(),
             );
             metrica_red(
                 &mut columnas[2],
@@ -1538,7 +1555,7 @@ fn mostrar_tarjeta_red(
                 Icono::Enviados,
                 "Datos enviados",
                 &formatear_bytes(estadisticas.enviados),
-                super::estilos::color_memoria(),
+                super::estilos::color_coral(),
             );
         });
         // Ambas curvas comparten escala para comparar descarga y subida.
@@ -1553,7 +1570,7 @@ fn mostrar_tarjeta_red(
         );
         for (bajada, color) in [
             (true, super::estilos::color_acento()),
-            (false, super::estilos::color_memoria()),
+            (false, super::estilos::color_coral()),
         ] {
             let puntos: Vec<_> = centro
                 .red
@@ -1600,12 +1617,7 @@ fn metrica_red(ui: &mut egui::Ui, icono: Icono, titulo: &str, valor: &str, color
             );
         });
         ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(valor)
-                .size(20.0)
-                .strong()
-                .color(super::estilos::color_texto()),
-        );
+        ui.label(titular(valor, 20.).color(color));
     });
 }
 
@@ -1848,7 +1860,7 @@ fn diagnostico(
     ui.add_space(15.);
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_acento());
+            mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_violeta());
             ui.label(titular("Consumo y alertas", 19.));
             if let Some(p) = sistema
                 .procesos
@@ -1901,7 +1913,7 @@ fn diagnostico(
         });
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
-            if inicio::accion(ui, "Guardar preferencias") {
+            if inicio::accion_color(ui, "Guardar preferencias", super::estilos::color_violeta()) {
                 c.guardar();
             }
             ui.label(&c.mensaje);

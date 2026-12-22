@@ -23,9 +23,12 @@ pub(super) fn titular(t: impl Into<String>, tam: f32) -> RichText {
 }
 
 pub(super) fn accion(ui: &mut Ui, t: &str) -> bool {
+    accion_color(ui, t, color_acento())
+}
+pub(super) fn accion_color(ui: &mut Ui, t: &str, color: Color32) -> bool {
     ui.add(
         egui::Button::new(titular(t, 14.).color(color_fondo()))
-            .fill(color_acento())
+            .fill(color)
             .min_size(vec2(136., 38.))
             .corner_radius(10),
     )
@@ -44,7 +47,16 @@ fn abrir(ui: &mut Ui, t: &str, opcion: &str, mensaje: &mut String) {
     }
 }
 
-// El anillo representa las muestras completadas, sin inventar una nota de salud.
+// La misma herramienta comparte acento en Inicio, el asistente y su diálogo.
+fn color_herramienta(tema: usize) -> Color32 {
+    match tema {
+        1 => color_memoria(),
+        3 => color_coral(),
+        4 => color_violeta(),
+        6 => color_rosa(),
+        _ => color_acento(),
+    }
+}
 fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysinfo::Disks) {
     let a = &mut c.asistente;
     let n = a.actual.map_or(0, |r| r.cantidad);
@@ -73,73 +85,74 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
             .request_repaint_after(std::time::Duration::from_millis(16));
     }
     let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
-    let onda = egui::Rect::from_min_max(
-        pos2(area.left() + area.width() * 0.61, area.top()),
-        area.max,
-    );
-    let ondas = p.with_clip_rect(onda);
-    if ui.is_rect_visible(onda) {
-        for j in 0..16 {
-            let k = j as f32 / 15.;
-            let curva = (0..=60)
+    // Dos cintas con extremos suaves. El espacio central queda libre a cualquier escala.
+    let radio = 62_f32;
+    let margen = radio + 14.;
+    let izquierda = area.left() + area.width() * 0.61;
+    let derecha = area.right() - 22.;
+    for (inicio, fin, signo) in [
+        (izquierda, centro.x - margen, 1.),
+        (centro.x + margen, derecha, -1.),
+    ] {
+        if fin <= inicio {
+            continue;
+        }
+        for j in 0..9 {
+            let k = j as f32 / 8.;
+            let tinta = match j {
+                0 | 1 => color_coral(),
+                2..=4 => color_memoria(),
+                _ => color_acento(),
+            };
+            let puntos = (0..=48)
                 .map(|i| {
-                    let x = i as f32 / 60.;
-                    let altura = (x * 8. - fase + 2.3 * k).sin() * 37. * x + (k - 0.5) * 61. * x;
-                    pos2(
-                        onda.left() + x * (onda.width() - 5.),
-                        area.center().y + altura,
-                    )
+                    let t = i as f32 / 48.;
+                    let envolvente = (std::f32::consts::PI * t).sin();
+                    let altura =
+                        envolvente * (22. * (t * 4.2 - fase + 1.6 * k).sin() + 42. * (k - 0.5));
+                    pos2(inicio + (fin - inicio) * t, centro.y + signo * altura)
                 })
                 .collect();
-            let tinta = if j < 4 {
-                color_coral()
-            } else if j < 10 {
-                color_memoria()
-            } else {
-                color_acento()
-            };
-            ondas.add(egui::Shape::line(
-                curva,
-                Stroke::new(1.1_f32, tinta.gamma_multiply(0.29)),
+            p.add(egui::Shape::line(
+                puntos,
+                Stroke::new(1.35_f32, tinta.gamma_multiply(0.32 + 0.25 * k)),
             ));
         }
     }
     p.rect_stroke(
         area,
         20,
-        Stroke::new(1_f32, tono([32, 73, 93], [174, 213, 220])),
+        Stroke::new(1_f32, tono([32, 73, 93], [192, 223, 228])),
         egui::StrokeKind::Inside,
     );
-    for i in (1..=12).rev() {
-        p.circle_filled(
-            centro,
-            i as f32 * 12.,
-            Color32::from_rgba_unmultiplied(23, 204, 193, 4),
-        );
+    // La órbita es decorativa en reposo y refleja las cinco muestras durante la revisión.
+    let pista = tono([37, 70, 87], [185, 218, 222]);
+    p.circle_filled(centro, radio + 9., color_acento().gamma_multiply(0.055));
+    p.circle_stroke(centro, radio, Stroke::new(3_f32, pista));
+    let inicio = -std::f32::consts::FRAC_PI_2;
+    let angulo = if a.actual.is_none() {
+        fase
+    } else {
+        std::f32::consts::TAU * n as f32 / 5.
+    };
+    let largo = if a.actual.is_none() {
+        std::f32::consts::PI * 1.52
+    } else {
+        angulo
+    };
+    let posicion = |v: f32| centro + egui::Vec2::angled(inicio + v) * radio;
+    if largo > 0. {
+        let arco = (0..=96)
+            .map(|i| posicion(angulo - largo + largo * i as f32 / 96.))
+            .collect();
+        p.add(egui::Shape::line(arco, Stroke::new(3_f32, color_acento())));
+        p.circle_filled(posicion(angulo - largo), 1.5, color_acento());
     }
-    for i in 0..72 {
-        let v = egui::Vec2::angled(
-            std::f32::consts::TAU * i as f32 / 72. - std::f32::consts::FRAC_PI_2,
-        );
-        let color = if i * 5 < n * 72 || a.actual.is_none() {
-            color_acento()
-        } else {
-            color_borde()
-        };
-        p.line_segment(
-            [
-                centro + v * 61.,
-                centro + v * if i % 6 == 0 { 72. } else { 67. },
-            ],
-            Stroke::new(2_f32, color),
-        );
+    if n < 5 {
+        p.circle_filled(posicion(angulo), 7., color_superficie());
+        p.circle_filled(posicion(angulo), 4.5, color_coral());
     }
-    let punta = centro + egui::Vec2::angled(fase - std::f32::consts::FRAC_PI_2) * 67.;
-    if n == 0 && a.actual.is_none() {
-        p.circle_filled(punta, 8., color_coral().gamma_multiply(0.2));
-        p.circle_filled(punta, 4., color_coral());
-    }
-    p.circle_filled(centro, 54., tono([15, 34, 48], [247, 254, 255]));
+    p.circle_filled(centro, 53., tono([15, 34, 48], [255, 255, 255]));
     let puntos = if n == 5 {
         vec![(-21., 0.), (-5., 15.), (23., -15.)]
     } else {
@@ -236,7 +249,7 @@ fn portada(ui: &mut Ui, c: &mut Centro, cpu: &[f32], ram: &[f32], discos: &sysin
             (
                 "Disco libre",
                 crate::sistema::asistente::espacio_libre(discos).map(|b| b as f32 / 1000000000.),
-                color_ambar(),
+                color_coral(),
                 &[][..],
             ),
         ]
@@ -351,28 +364,28 @@ pub(super) fn inicio(
             "Liberar RAM",
             "Por aplicación",
             Icono::Memoria,
-            color_acento(),
+            color_herramienta(1),
         ),
         (
             3,
             "Limpiar disco",
             "Archivos temporales",
             Icono::Disco,
-            color_coral(),
+            color_herramienta(3),
         ),
         (
             2,
             "Reparar DNS",
             "Conexión de red",
             Icono::Red,
-            color_memoria(),
+            color_herramienta(2),
         ),
         (
             6,
             "Temperaturas",
             "Sensores en vivo",
             Icono::Termometro,
-            color_rosa(),
+            color_herramienta(6),
         ),
     ];
     ui.columns(4, |cols| {
@@ -473,12 +486,14 @@ pub(super) fn inicio(
         .iter()
         .find(|v| v.0 == tema)
         .map(|v| (v.1, v.3, v.4))
-        .unwrap_or((temas[tema], Icono::Procesos, color_acento()));
+        .unwrap_or((temas[tema], Icono::Procesos, color_herramienta(tema)));
     let mut cerrar = false;
     let contexto = ui.ctx().clone();
     let pantalla = contexto.content_rect();
     let modal = egui::Modal::new(egui::Id::new(("herramienta", tema)))
-        .backdrop_color(Color32::from_black_alpha(170))
+        .backdrop_color(
+            tono([5, 12, 23], [20, 35, 59]).gamma_multiply(if es_claro() { 0.32 } else { 0.72 }),
+        )
         .frame(
             egui::Frame::new()
                 .inner_margin(22)
@@ -539,7 +554,7 @@ fn contenido_herramienta(
     destino: &mut Option<Vista>,
 ) {
     let a = &mut c.asistente;
-    let color = color_acento();
+    let color = color_herramienta(tema);
     match tema {
         1 => {
             let t = &mut a.tareas;
@@ -577,7 +592,7 @@ fn contenido_herramienta(
                     r,
                     9,
                     if activo {
-                        color_seleccion()
+                        color_memoria().gamma_multiply(0.15)
                     } else if res.hovered() {
                         color_superficie_suave()
                     } else {
@@ -637,7 +652,7 @@ fn contenido_herramienta(
             }
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(elegido.is_some(), |ui| {
-                    if accion(ui, "Liberar RAM")
+                    if accion_color(ui, "Liberar RAM", color_memoria())
                         && let Some(p) = elegido
                     {
                         aplicar_ram(t, p);
@@ -842,7 +857,7 @@ pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo:
     {
         ui.label("Windows intentará retirar páginas de la RAM de esta aplicación. Puede ralentizarla temporalmente y la memoria puede volver a ocuparse.");
         ui.horizontal(|ui| {
-            if accion(ui, "Aplicar a este PID") {
+            if accion_color(ui, "Aplicar a este PID", color_memoria()) {
                 aplicar_ram(t, p);
             }
             if ui.button("Cancelar").clicked() {
@@ -860,7 +875,7 @@ pub(super) fn sensores(ui: &mut Ui, t: &Tareas, componentes: &sysinfo::Component
             .temperature()
             .filter(|v| v.is_finite() && *v > 0. && *v < 150.)
         {
-            ui.colored_label(color_acento(), format!("{} · {v:.1} °C", sensor.label()));
+            ui.colored_label(color_rosa(), format!("{} · {v:.1} °C", sensor.label()));
             total += 1;
         }
     }
@@ -1010,7 +1025,7 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
                         ui.add_sized(
                             [115., 24.],
                             egui::Label::new(
-                                titular(formatear_bytes(tamano), 15.).color(color_ambar()),
+                                titular(formatear_bytes(tamano), 15.).color(color_coral()),
                             ),
                         );
                         ui.weak(format!("{marcados} de {total} seleccionados"));
@@ -1019,12 +1034,13 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
             });
     }
     ui.add_enabled_ui(cantidad > 0, |ui| {
-        if accion(
+        if accion_color(
             ui,
             &format!(
                 "Revisar selección   ·   {cantidad} archivos   ·   {}",
                 formatear_bytes(bytes)
             ),
+            color_coral(),
         ) {
             t.confirmar = true;
         }
@@ -1213,13 +1229,7 @@ fn asistente(
                 (4, "Dura poco la batería"),
                 (1, "RAM alta"),
             ] {
-                let color = match tema {
-                    0 => color_acento(),
-                    2 | 1 => color_memoria(),
-                    6 => color_rosa(),
-                    3 => color_ambar(),
-                    _ => violeta,
-                };
+                let color = color_herramienta(tema);
                 if ui
                     .add(
                         egui::Button::new(RichText::new(texto).size(13.).color(color))
@@ -1284,7 +1294,7 @@ fn asistente(
                     ui.horizontal_wrapped(|ui| {
                         for (i, &tema) in temas.iter().enumerate() {
                             let pulsado = if i == 0 {
-                                accion(ui, acciones[tema])
+                                accion_color(ui, acciones[tema], color_herramienta(tema))
                             } else {
                                 ui.button(acciones[tema]).clicked()
                             };

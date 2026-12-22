@@ -39,6 +39,14 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     visuales.widgets.active.weak_bg_fill = color_seleccion();
     visuales.widgets.noninteractive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
     visuales.weak_text_color = Some(color_secundario());
+    // Todos los controles heredan la paleta, incluidos desplegables y campos de búsqueda.
+    visuales.widgets.inactive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
+    visuales.widgets.hovered.bg_stroke =
+        egui::Stroke::new(1_f32, color_acento().gamma_multiply(0.55));
+    visuales.widgets.active.bg_stroke = egui::Stroke::new(1_f32, color_acento());
+    visuales.widgets.open.bg_stroke = egui::Stroke::new(1_f32, color_borde());
+    visuales.widgets.open.weak_bg_fill = color_seleccion();
+    visuales.widgets.noninteractive.weak_bg_fill = color_superficie_suave();
     visuales.button_frame = true;
     visuales.collapsing_header_frame = false;
 
@@ -108,10 +116,10 @@ pub fn tono(oscuro: [u8; 3], claro: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 pub fn color_fondo() -> egui::Color32 {
-    tono([8, 15, 24], [240, 245, 250])
+    tono([8, 15, 24], [242, 246, 250])
 }
 pub fn color_barra_lateral() -> egui::Color32 {
-    tono([12, 22, 34], [248, 250, 253])
+    tono([12, 22, 34], [250, 252, 254])
 }
 pub fn color_superficie() -> egui::Color32 {
     tono([17, 30, 44], [255, 255, 255])
@@ -123,7 +131,7 @@ pub fn color_pista() -> egui::Color32 {
     tono([42, 55, 72], [215, 225, 235])
 }
 pub fn color_borde() -> egui::Color32 {
-    tono([39, 59, 78], [199, 214, 227])
+    tono([39, 59, 78], [213, 225, 235])
 }
 pub fn color_seleccion() -> egui::Color32 {
     tono([24, 72, 80], [194, 238, 235])

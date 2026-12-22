@@ -8,6 +8,7 @@ const ESPACIADO_SECCION: f32 = 10.0;
 #[derive(Clone, Copy)]
 enum Icono {
     Resumen,
+    Brillo,
     Hardware,
     Procesos,
     Cpu,
@@ -46,13 +47,13 @@ pub fn mostrar(
     centro: &mut crate::modelos::Centro,
 ) -> Option<Vista> {
     let mut nueva_vista = None;
-    let ancho_logo = 142.0;
+    let ancho_logo = 104.0;
     let tamano_original_logo = logo_pulzeh.size_vec2();
     let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
 
     egui::SidePanel::left("navegacion_pulzeh")
         .resizable(false)
-        .exact_width(208.0)
+        .exact_width(197.0)
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_barra_lateral())
@@ -69,7 +70,7 @@ pub fn mostrar(
                             .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
                     );
                     ui.label(
-                        egui::RichText::new("MONITOR DE RENDIMIENTO")
+                        egui::RichText::new("ASISTENTE PARA PC")
                             .size(10.0)
                             .strong()
                             .color(super::estilos::color_secundario()),
@@ -78,17 +79,20 @@ pub fn mostrar(
 
                 ui.add_space(12.0);
                 ui.label(
-                    egui::RichText::new("MENÚ PRINCIPAL")
+                    egui::RichText::new("ESPACIO DE TRABAJO")
                         .small()
                         .strong()
                         .color(super::estilos::color_secundario()),
                 );
                 ui.add_space(12.0);
 
+                if boton_navegacion(ui, Icono::Resumen, "Inicio", vista_actual == Vista::Inicio) {
+                    nueva_vista = Some(Vista::Inicio);
+                }
                 if boton_navegacion(
                     ui,
-                    Icono::Resumen,
-                    "Resumen",
+                    Icono::Procesos,
+                    "Rendimiento",
                     vista_actual == Vista::Dashboard,
                 ) {
                     nueva_vista = Some(Vista::Dashboard);
@@ -105,7 +109,7 @@ pub fn mostrar(
                 ui.add_space(7.0);
                 if boton_navegacion(
                     ui,
-                    Icono::Procesos,
+                    Icono::Memoria,
                     "Procesos",
                     vista_actual == Vista::Procesos,
                 ) {
@@ -113,7 +117,12 @@ pub fn mostrar(
                 }
 
                 ui.add_space(7.);
-                if boton_navegacion(ui, Icono::Red, "Diagnóstico", vista_actual == Vista::Centro) {
+                if boton_navegacion(
+                    ui,
+                    Icono::Brillo,
+                    "Preferencias",
+                    vista_actual == Vista::Centro,
+                ) {
                     nueva_vista = Some(Vista::Centro);
                 }
                 if centro.alto {
@@ -162,6 +171,19 @@ pub fn mostrar(
                 .id_salt(("contenido_principal", vista_actual as u8))
                 .auto_shrink([false, false])
                 .show(ui, |ui| match vista_actual {
+                    Vista::Inicio => {
+                        nueva_vista = nueva_vista.or_else(|| {
+                            inicio(
+                                ui,
+                                centro,
+                                sistema,
+                                estadisticas_red,
+                                historial_cpu,
+                                historial_memoria,
+                                filtro_procesos,
+                            )
+                        });
+                    }
                     Vista::Dashboard => {
                         mostrar_dashboard(
                             ui,
@@ -211,9 +233,11 @@ pub fn mostrar(
     nueva_vista
 }
 
+mod inicio;
+use inicio::{inicio, titular};
 fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado: bool) -> bool {
     let (rectangulo, respuesta) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
     respuesta.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, seleccionado, titulo)
     });
@@ -254,7 +278,7 @@ fn boton_navegacion(ui: &mut egui::Ui, icono: Icono, titulo: &str, seleccionado:
         egui::pos2(rectangulo.left() + 54.0, rectangulo.center().y),
         egui::Align2::LEFT_CENTER,
         titulo,
-        egui::FontId::proportional(16.0),
+        egui::FontId::proportional(15.0),
         super::estilos::color_texto(),
     );
     respuesta.clicked()
@@ -271,6 +295,23 @@ fn pintar_icono(pintor: &egui::Painter, rect: egui::Rect, icono: Icono, color: e
     let trazo = egui::Stroke::new((ancho * 0.065).max(1.5), color);
 
     match icono {
+        Icono::Brillo => {
+            for i in 0..3 {
+                let y = rect.top() + ancho * (0.2 + i as f32 * 0.3);
+                pintor.line_segment(
+                    [
+                        egui::pos2(rect.left() + 2., y),
+                        egui::pos2(rect.right() - 2., y),
+                    ],
+                    trazo,
+                );
+                pintor.circle_filled(
+                    egui::pos2(rect.left() + ancho * if i == 1 { 0.7 } else { 0.32 }, y),
+                    3.2,
+                    color,
+                );
+            }
+        }
         Icono::Resumen => {
             let techo = egui::pos2(centro.x, rect.top() + ancho * 0.12);
             let izquierda = egui::pos2(rect.left() + ancho * 0.12, centro.y - ancho * 0.05);
@@ -545,7 +586,7 @@ fn mostrar_cabecera_dashboard(
 ) {
     ui.horizontal(|ui| {
         ui.heading(
-            egui::RichText::new("Resumen del sistema")
+            titular("Rendimiento", 31.)
                 .size(31.0)
                 .strong()
                 .color(super::estilos::color_texto()),
@@ -585,8 +626,7 @@ fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Op
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.heading(
-                egui::RichText::new(titulo)
-                    .size(29.0)
+                titular(titulo, 29.)
                     .strong()
                     .color(super::estilos::color_texto()),
             );
@@ -616,7 +656,7 @@ fn tarjeta_recurso(
         ui.horizontal(|ui| {
             egui::Frame::new()
                 .fill(color.gamma_multiply(0.13))
-                .corner_radius(egui::CornerRadius::same(12))
+                .corner_radius(egui::CornerRadius::same(16))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| mostrar_icono(ui, icono, 36.0, color));
             ui.add_space(4.0);
@@ -647,7 +687,7 @@ fn tarjeta_recurso(
                     );
                 } else {
                     ui.label(
-                        egui::RichText::new(format!("{porcentaje:.1}%"))
+                        titular(format!("{porcentaje:.1}%"), 43.)
                             .size(43.0)
                             .strong()
                             .color(super::estilos::color_texto()),
@@ -966,7 +1006,7 @@ fn tarjeta_detalle(
     tarjeta(ui, |ui| {
         ui.label(egui::RichText::new(categoria).small().strong().color(color));
         ui.add_space(9.0);
-        ui.label(egui::RichText::new(valor).size(18.0).strong());
+        ui.label(titular(valor, 19.).color(super::estilos::color_texto()));
         ui.add_space(3.0);
         ui.label(
             egui::RichText::new(detalle)
@@ -985,12 +1025,46 @@ fn mostrar_pantalla_procesos(
 ) {
     mostrar_cabecera(
         ui,
-        "Procesos activos",
-        "Consumo medido por el sistema · selecciona un proceso para ver detalles",
+        "Aplicaciones y procesos",
+        "Selecciona un nombre para revisar conexiones y asignar prioridad.",
         None,
     );
     ui.add_space(ESPACIADO_SECCION);
 
+    ui.columns(3, |cols| {
+        let n = sistema.cpus().len().max(1) as f32;
+        let procesos = sistema.processes();
+        let a = procesos
+            .values()
+            .max_by(|a, b| a.cpu_usage().total_cmp(&b.cpu_usage()));
+        let b = procesos.values().max_by_key(|p| p.memory());
+        for (col, p, etiqueta, color) in [
+            (0, a, "MAYOR USO DE CPU", super::estilos::color_acento()),
+            (1, b, "MAYOR USO DE RAM", super::estilos::color_memoria()),
+        ] {
+            if let Some(p) = p {
+                tarjeta_detalle(
+                    &mut cols[col],
+                    etiqueta,
+                    &if col == 0 {
+                        format!("{:.1}%", p.cpu_usage() / n)
+                    } else {
+                        formatear_bytes(p.memory())
+                    },
+                    &p.name().to_string_lossy(),
+                    color,
+                );
+            }
+        }
+        tarjeta_detalle(
+            &mut cols[2],
+            "CONEXIONES TCP",
+            &red.conexiones_tcp.len().to_string(),
+            &format!("{} procesos en el equipo", procesos.len()),
+            egui::Color32::from_rgb(242, 181, 114),
+        );
+    });
+    ui.add_space(10.);
     let mut tcp = std::collections::HashMap::<u32, usize>::new();
     for conexion in &red.conexiones_tcp {
         *tcp.entry(conexion.pid).or_default() += 1;
@@ -1466,14 +1540,14 @@ fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(super::estilos::color_superficie())
         .stroke(egui::Stroke::new(1.0_f32, super::estilos::color_borde()))
-        .corner_radius(egui::CornerRadius::same(12))
+        .corner_radius(egui::CornerRadius::same(16))
         .shadow(egui::epaint::Shadow {
             offset: [0, 4],
             blur: 15,
             spread: 0,
             color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 52),
         })
-        .inner_margin(egui::Margin::same(14))
+        .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             contenido(ui);
@@ -1520,8 +1594,8 @@ fn diagnostico(
 ) {
     mostrar_cabecera(
         ui,
-        "Diagnóstico",
-        "Rendimiento y preferencias locales",
+        "Preferencias y actividad",
+        "Ajusta la frecuencia, las alertas y los informes de esta sesión.",
         None,
     );
     ui.add_space(15.);
@@ -1614,30 +1688,6 @@ fn diagnostico(
                 p.cpu_usage() / sistema.cpus().len().max(1) as f32
             ));
         }
-    });
-    ui.add_space(15.);
-    tarjeta(ui, |ui| {
-        ui.heading("Optimización asistida");
-        ui.label("Revisa las aplicaciones de inicio, libera espacio o comprueba la conexión desde Windows.");
-        ui.horizontal_wrapped(|ui| {
-            for (nombre, ruta) in [
-                ("Inicio", "startupapps"),
-                ("Almacenamiento", "storagesense"),
-                ("Energía", "powersleep"),
-                ("Estado de red", "network-status"),
-                ("Wi-Fi", "network-wifi"),
-                ("Uso de datos", "datausage"),
-            ] {
-                if ui.button(nombre).clicked()
-                    && std::process::Command::new("explorer.exe")
-                        .arg(format!("ms-settings:{ruta}"))
-                        .spawn()
-                        .is_err()
-                {
-                    c.mensaje = "No se pudo abrir Configuración".into();
-                }
-            }
-        });
     });
     ui.add_space(15.);
     tarjeta(ui, |ui| {

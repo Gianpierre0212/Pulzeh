@@ -65,7 +65,7 @@ impl AplicacionPulzeh {
         sistema::red::enriquecer_desde_windows(&mut estadisticas_red);
         sistema::red::aplicar_resumen_fisico(&mut estadisticas_red);
         estadisticas_red.conexiones_tcp = sistema::red::leer_conexiones_por_aplicacion(&sistema);
-        let discos = Disks::new();
+        let discos = Disks::new_with_refreshed_list();
         let componentes = Components::new();
 
         Self {
@@ -78,7 +78,7 @@ impl AplicacionPulzeh {
             redes,
             estadisticas_red,
             // Indica la pantalla que está actualmente activa.
-            vista_actual: modelos::Vista::Dashboard,
+            vista_actual: modelos::Vista::Inicio,
             discos,
             componentes,
             ultima_actualizacion_hardware: Instant::now(),
@@ -111,9 +111,12 @@ impl eframe::App for AplicacionPulzeh {
             self.centro.gpu = nombre;
         }
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
+        self.centro.asistente.recibir();
+        if self.centro.asistente.pendiente.is_some() || self.centro.asistente.escaneo.is_some() {
+            contexto.request_repaint_after(std::time::Duration::from_millis(150));
+        }
         if self.vista_actual == modelos::Vista::Hardware
-            && (self.discos.list().is_empty()
-                || self.ultima_actualizacion_hardware.elapsed().as_secs() >= intervalo)
+            && self.ultima_actualizacion_hardware.elapsed().as_secs() >= intervalo
         {
             self.sistema.refresh_cpu_frequency();
             self.discos.refresh(true);
@@ -182,6 +185,17 @@ impl eframe::App for AplicacionPulzeh {
 
             self.uso_cpu_actual = uso_cpu;
             self.centro.registrar(uso_cpu, porcentaje_memoria);
+            if self
+                .centro
+                .asistente
+                .actual
+                .is_some_and(|r| r.cantidad == 4)
+            {
+                self.discos.refresh(true);
+            }
+            self.centro
+                .asistente
+                .medir(uso_cpu, porcentaje_memoria, &self.discos);
 
             // Guardamos la medición actual en el historial.
             self.historial_cpu.push(uso_cpu);
@@ -254,6 +268,10 @@ impl eframe::App for AplicacionPulzeh {
             {
                 self.estadisticas_red.conexiones_tcp =
                     sistema::red::leer_conexiones_por_aplicacion(&self.sistema);
+            }
+            if nueva_vista == modelos::Vista::Hardware {
+                self.ultima_actualizacion_hardware =
+                    Instant::now() - std::time::Duration::from_secs(4);
             }
             self.vista_actual = nueva_vista;
             contexto.request_repaint();

@@ -3,3 +3,5 @@ pub mod memoria;
 pub mod red;
 
 pub mod rendimiento;
+
+pub mod asistente;

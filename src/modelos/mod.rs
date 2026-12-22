@@ -1,5 +1,6 @@
 #[derive(Default)]
 pub struct Centro {
+    pub asistente: crate::sistema::asistente::Asistente,
     pub prioridad: Option<crate::sistema::rendimiento::Prioridad>,
     pub ajuste: String,
     pub seleccionado: Option<(u32, u64)>,
@@ -70,6 +71,7 @@ impl Centro {
 /// Representa las pantallas principales de PULZEH.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Vista {
+    Inicio,
     Dashboard,
     Hardware,
     Procesos,

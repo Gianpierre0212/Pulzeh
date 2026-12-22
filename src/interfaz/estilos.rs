@@ -29,6 +29,10 @@ pub fn aplicar(contexto: &egui::Context) {
     visuales.widgets.hovered.corner_radius = egui::CornerRadius::same(9);
     visuales.widgets.active.corner_radius = egui::CornerRadius::same(9);
     visuales.widgets.open.corner_radius = egui::CornerRadius::same(9);
+    visuales.widgets.inactive.weak_bg_fill = color_superficie_suave();
+    visuales.widgets.hovered.weak_bg_fill = color_seleccion();
+    visuales.widgets.active.weak_bg_fill = color_seleccion();
+    visuales.widgets.noninteractive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
     visuales.button_frame = true;
     visuales.collapsing_header_frame = false;
 
@@ -57,7 +61,7 @@ pub fn cargar_fuente_sistema(contexto: &egui::Context) {
     let ruta_fuente = std::path::PathBuf::from(directorio_windows)
         .join("Fonts")
         .join("segoeui.ttf");
-    let Ok(datos_fuente) = std::fs::read(ruta_fuente) else {
+    let Ok(datos_fuente) = std::fs::read(&ruta_fuente) else {
         return;
     };
 
@@ -70,23 +74,34 @@ pub fn cargar_fuente_sistema(contexto: &egui::Context) {
     if let Some(familia) = fuentes.families.get_mut(&egui::FontFamily::Proportional) {
         familia.insert(0, nombre_fuente);
     }
+    if let Ok(datos) = std::fs::read(ruta_fuente.with_file_name("segoeuib.ttf")) {
+        fuentes.font_data.insert(
+            "Negrita".into(),
+            std::sync::Arc::new(egui::FontData::from_owned(datos)),
+        );
+        let mut lista = fuentes.families[&egui::FontFamily::Proportional].clone();
+        lista.insert(0, "Negrita".into());
+        fuentes
+            .families
+            .insert(egui::FontFamily::Name("Titular".into()), lista);
+    }
     contexto.set_fonts(fuentes);
 }
 
 pub fn color_fondo() -> egui::Color32 {
-    egui::Color32::from_rgb(10, 15, 23)
+    egui::Color32::from_rgb(12, 14, 24)
 }
 
 pub fn color_barra_lateral() -> egui::Color32 {
-    egui::Color32::from_rgb(14, 21, 31)
+    egui::Color32::from_rgb(18, 20, 34)
 }
 
 pub fn color_superficie() -> egui::Color32 {
-    egui::Color32::from_rgb(20, 29, 41)
+    egui::Color32::from_rgb(25, 28, 45)
 }
 
 pub fn color_superficie_suave() -> egui::Color32 {
-    egui::Color32::from_rgb(30, 39, 49)
+    egui::Color32::from_rgb(38, 42, 63)
 }
 
 pub fn color_pista() -> egui::Color32 {
@@ -94,11 +109,11 @@ pub fn color_pista() -> egui::Color32 {
 }
 
 pub fn color_borde() -> egui::Color32 {
-    egui::Color32::from_rgb(42, 54, 66)
+    egui::Color32::from_rgb(49, 54, 78)
 }
 
 pub fn color_seleccion() -> egui::Color32 {
-    egui::Color32::from_rgb(19, 68, 75)
+    egui::Color32::from_rgb(46, 51, 82)
 }
 
 pub fn color_texto() -> egui::Color32 {
@@ -107,12 +122,12 @@ pub fn color_texto() -> egui::Color32 {
 
 /// Color de acento principal para selección y actividad del procesador.
 pub fn color_acento() -> egui::Color32 {
-    egui::Color32::from_rgb(66, 217, 208)
+    egui::Color32::from_rgb(76, 235, 207)
 }
 
 /// Azul diferenciador para representar la memoria RAM.
 pub fn color_memoria() -> egui::Color32 {
-    egui::Color32::from_rgb(88, 164, 255)
+    egui::Color32::from_rgb(147, 162, 255)
 }
 
 /// Color secundario de etiquetas y texto de apoyo.

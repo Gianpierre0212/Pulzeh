@@ -66,9 +66,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Batería cacheada en `Centro` y refrescada cada 5 s solo si `CallNtPowerInformation` confirma batería; la interfaz ya no llama a APIs de energía en cada repintado.
 - [x] Procesos: nuevo `sistema/procesos.rs::ruta_ejecutable` con `QueryFullProcessImageNameW`; la ruta se consulta una sola vez al abrir el detalle del proceso seleccionado y se cachea por PID e instante de inicio, sin coste por muestra. Pruebas: 23 superadas, 1 ignorada.
 
-## FASE 5 — Optimización avanzada de RAM y procesos ⏳
-- [ ] Revisar salvaguardas de `recortar` y prioridad.
-- [ ] Añadir modo de eficiencia (EcoQoS) con `SetProcessInformation` y restauración segura.
+## FASE 5 — Optimización avanzada de RAM y procesos ✅
+- [x] Salvaguardas revisadas: `recortar`, prioridad y modo eficiencia exigen PID distinto del propio y del sistema, misma sesión, instante de creación coincidente y proceso no crítico (`IsProcessCritical`). Los handles se mantienen abiertos para no actuar sobre otro proceso que reutilice el PID y se cierran siempre.
+- [x] Modo eficiencia (EcoQoS) con `SetProcessInformation(ProcessPowerThrottling, EXECUTION_SPEED)`: consulta el estado previo con `GetProcessInformation`, lo restaura al desactivar o cerrar PULZEH y rechaza procesos protegidos o sin permisos. Botón en el detalle del proceso, incompatible mientras la prioridad esté reducida. Pruebas de rechazo de autocambio y cambio de instante de inicio añadidas.
 
 ## FASE 6 — Limpieza profunda y almacenamiento ⏳
 - [ ] Evaluar/ampliar categorías seguras y análisis de almacenamiento.

@@ -1,8 +1,40 @@
+use std::ffi::c_void;
+use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, FILETIME, HANDLE},
     System::{Performance::*, Threading::*},
 };
+
+fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool {
+    let mut creacion = FILETIME::default();
+    let mut salida = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut usuario = FILETIME::default();
+    // SAFETY: `proceso` es un handle válido abierto por el llamador.
+    let leido = unsafe {
+        GetProcessTimes(
+            proceso,
+            &mut creacion,
+            &mut salida,
+            &mut kernel,
+            &mut usuario,
+        )
+    } != 0;
+    let t = ((creacion.dwHighDateTime as u64) << 32) | creacion.dwLowDateTime as u64;
+    if !leido || t / 10_000_000 != inicio + 11_644_473_600 {
+        return false;
+    }
+    if exigir_no_critico {
+        let mut critico = 1;
+        // SAFETY: el handle permite consulta y `critico` es una variable local.
+        let consultado = unsafe { IsProcessCritical(proceso, &mut critico) } != 0;
+        if consultado && critico != 0 {
+            return false;
+        }
+    }
+    true
+}
 
 /// Mantener el identificador abierto evita restaurar la prioridad de otro proceso que reutilice el PID.
 pub struct Prioridad {
@@ -13,35 +45,18 @@ pub struct Prioridad {
 
 impl Prioridad {
     pub fn reducir(pid: u32, inicio: u64, nombre: String) -> Result<Self, String> {
-        if pid <= 4 || pid == std::process::id() {
-            return Err("Selecciona otra aplicación".into());
+        if pid <= 4 || pid == std::process::id() || !super::mantenimiento::misma_sesion(pid) {
+            return Err("Selecciona otra aplicación de tu sesión".into());
         }
         // Abrimos solo con permisos de consulta y ajuste de prioridad.
         // SAFETY: los identificadores y estructuras locales se pasan con su
         // tamaño y tipo correctos; el handle se cierra en todas las ramas o en Drop.
         unsafe {
-            let proceso = OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION,
-                0,
-                pid,
-            );
+            let proceso = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_INFORMATION, 0, pid);
             if proceso.is_null() {
                 return Err("Windows no permite ajustar este proceso".into());
             }
-            let mut creacion = FILETIME::default();
-            let mut salida = FILETIME::default();
-            let mut kernel = FILETIME::default();
-            let mut usuario = FILETIME::default();
-            let leido = GetProcessTimes(
-                proceso,
-                &mut creacion,
-                &mut salida,
-                &mut kernel,
-                &mut usuario,
-            ) != 0;
-            let t = ((creacion.dwHighDateTime as u64) << 32) | creacion.dwLowDateTime as u64;
-            if !leido
-                || t / 10_000_000 != inicio + 11_644_473_600
+            if !proceso_valido(proceso, inicio, true)
                 || GetPriorityClass(proceso) != NORMAL_PRIORITY_CLASS
                 || SetPriorityClass(proceso, BELOW_NORMAL_PRIORITY_CLASS) == 0
             {
@@ -67,6 +82,105 @@ impl Drop for Prioridad {
     fn drop(&mut self) {
         self.restaurar();
         // SAFETY: el handle se abrió en `reducir` y solo se cierra aquí una vez.
+        unsafe {
+            CloseHandle(self.proceso);
+        }
+    }
+}
+
+/// Modo de eficiencia (EcoQoS): reduce la velocidad de ejecución del proceso
+/// sin bajarlo de prioridad. Se restaura el estado anterior al desactivarlo o
+/// al cerrar PULZEH.
+pub struct Eficiencia {
+    proceso: HANDLE,
+    pub pid: u32,
+    pub nombre: String,
+    anterior: u32,
+}
+
+impl Eficiencia {
+    pub fn activar(pid: u32, inicio: u64, nombre: String) -> Result<Self, String> {
+        if pid <= 4 || pid == std::process::id() || !super::mantenimiento::misma_sesion(pid) {
+            return Err("Selecciona otra aplicación de tu sesión".into());
+        }
+        // SAFETY: se valida el proceso y se consulta su estado antes de cambiarlo;
+        // el handle se cierra en todas las salidas de error y en Drop.
+        unsafe {
+            let proceso = OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION,
+                0,
+                pid,
+            );
+            if proceso.is_null() {
+                return Err("Windows no permite ajustar este proceso".into());
+            }
+            if !proceso_valido(proceso, inicio, true) {
+                CloseHandle(proceso);
+                return Err("El proceso cambió o es crítico para el sistema".into());
+            }
+            let mut previo = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                StateMask: 0,
+            };
+            let consultado = GetProcessInformation(
+                proceso,
+                ProcessPowerThrottling,
+                (&mut previo as *mut PROCESS_POWER_THROTTLING_STATE).cast::<c_void>(),
+                size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            ) != 0;
+            let estado = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            };
+            if SetProcessInformation(
+                proceso,
+                ProcessPowerThrottling,
+                (&estado as *const PROCESS_POWER_THROTTLING_STATE).cast::<c_void>(),
+                size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            ) == 0
+            {
+                CloseHandle(proceso);
+                return Err(
+                    "Windows no permitió activar el modo eficiencia en este proceso".into(),
+                );
+            }
+            Ok(Self {
+                proceso,
+                pid,
+                nombre,
+                anterior: if consultado {
+                    previo.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                } else {
+                    0
+                },
+            })
+        }
+    }
+
+    pub fn restaurar(&self) -> bool {
+        let estado = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: self.anterior,
+        };
+        // SAFETY: el handle pertenece a este proceso y se mantiene abierto.
+        unsafe {
+            SetProcessInformation(
+                self.proceso,
+                ProcessPowerThrottling,
+                (&estado as *const PROCESS_POWER_THROTTLING_STATE).cast::<c_void>(),
+                size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            ) != 0
+        }
+    }
+}
+
+impl Drop for Eficiencia {
+    fn drop(&mut self) {
+        self.restaurar();
+        // SAFETY: el handle se abrió en `activar` y solo se cierra aquí.
         unsafe {
             CloseHandle(self.proceso);
         }
@@ -190,5 +304,24 @@ fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<f32> {
             .into_values()
             .reduce(f64::max)
             .map(|v| v.min(100.) as f32)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn no_ajusta_el_propio_proceso_ni_pids_del_sistema() {
+        let propio = std::process::id();
+        assert!(Prioridad::reducir(propio, 0, "PULZEH".into()).is_err());
+        assert!(Eficiencia::activar(propio, 0, "PULZEH".into()).is_err());
+        assert!(Eficiencia::activar(4, 0, "Sistema".into()).is_err());
+    }
+
+    #[test]
+    fn no_activa_eficiencia_si_cambio_el_instante_de_inicio() {
+        let propio = std::process::id();
+        assert!(Eficiencia::activar(propio, 123, "PULZEH".into()).is_err());
     }
 }

@@ -1368,6 +1368,30 @@ fn mostrar_pantalla_procesos(
             centro.prioridad = None;
         }
     }
+    if let Some(activa) = &centro.eficiencia {
+        let mut restaurada = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                super::estilos::color_memoria(),
+                format!(
+                    "Modo eficiencia activo · {} · PID {}",
+                    activa.nombre, activa.pid
+                ),
+            );
+            if ui.button("Restaurar modo eficiencia").clicked() {
+                restaurada = activa.restaurar();
+                centro.ajuste = if restaurada {
+                    "Modo eficiencia restaurado"
+                } else {
+                    "Windows no permitió restaurar el modo eficiencia"
+                }
+                .into();
+            }
+        });
+        if restaurada {
+            centro.eficiencia = None;
+        }
+    }
     if !centro.ajuste.is_empty() {
         ui.label(&centro.ajuste);
     }
@@ -1442,6 +1466,29 @@ fn mostrar_pantalla_procesos(
                         ) {
                             Ok(v) => {
                                 centro.prioridad = Some(v);
+                                centro.ajuste.clear();
+                            }
+                            Err(e) => centro.ajuste = e,
+                        }
+                    }
+                }
+                if centro.eficiencia.is_none() {
+                    ui.label("Modo eficiencia (EcoQoS): Windows reduce la velocidad de ejecución de esta aplicación para ahorrar energía, sin cambiar su prioridad. Se restaura al salir de PULZEH.");
+                    if ui
+                        .add_enabled(
+                            centro.prioridad.is_none(),
+                            egui::Button::new("Activar modo eficiencia en este proceso"),
+                        )
+                        .on_disabled_hover_text("Restaura primero la prioridad reducida")
+                        .clicked()
+                    {
+                        match crate::sistema::rendimiento::Eficiencia::activar(
+                            pid,
+                            inicio,
+                            p.nombre.to_string_lossy().into_owned(),
+                        ) {
+                            Ok(v) => {
+                                centro.eficiencia = Some(v);
                                 centro.ajuste.clear();
                             }
                             Err(e) => centro.ajuste = e,

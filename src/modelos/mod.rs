@@ -4,6 +4,7 @@ pub struct Centro {
     pub tabla: TablaProcesos,
     pub asistente: crate::sistema::asistente::Asistente,
     pub prioridad: Option<crate::sistema::rendimiento::Prioridad>,
+    pub eficiencia: Option<crate::sistema::rendimiento::Eficiencia>,
     pub ajuste: String,
     pub enfocar_detalle: bool,
     pub seleccionado: Option<(u32, u64)>,

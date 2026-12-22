@@ -924,23 +924,22 @@ pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo:
 pub(super) fn sensores(ui: &mut Ui, t: &Tareas) {
     ui.label(titular("Temperaturas del sistema", 17.));
     let total = t.sensores.len();
-    for linea in &t.sensores {
+    for sensor in &t.sensores {
         egui::Frame::new()
             .inner_margin(14)
             .corner_radius(12)
             .fill(color_barra_lateral())
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                if let Some((nombre, valor)) = linea.rsplit_once(" · ") {
-                    ui.horizontal(|ui| {
-                        ui.label(nombre);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(titular(valor, 21.).color(color_rosa()));
-                        });
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(&sensor.nombre);
+                        ui.weak(format!("Origen: {} · IOCTL nativo", sensor.origen));
                     });
-                } else {
-                    ui.label(linea);
-                }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(titular(&sensor.valor, 21.).color(color_rosa()));
+                    });
+                });
             });
     }
     if t.consulta.is_some() {

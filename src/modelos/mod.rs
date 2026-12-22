@@ -7,6 +7,10 @@ pub struct Centro {
     pub ajuste: String,
     pub enfocar_detalle: bool,
     pub seleccionado: Option<(u32, u64)>,
+    /// Ruta del ejecutable cacheada solo para el proceso seleccionado.
+    pub ruta_seleccionada: Option<(u32, u64, Option<String>)>,
+    /// Último estado de batería consultado (solo se rellena en portátiles).
+    pub bateria: Option<crate::sistema::energia::Bateria>,
     pub motor: Option<f32>,
     pub historial_gpu: std::collections::VecDeque<f32>,
     pub red: std::collections::VecDeque<(f64, f64)>,

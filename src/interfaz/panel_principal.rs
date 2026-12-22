@@ -201,9 +201,12 @@ pub fn mostrar(
                                 Vista::Espacio => {
                                     utilidades::espacio(ui, &mut centro.utilidades, discos)
                                 }
-                                Vista::Utilidades => {
-                                    utilidades::caja(ui, &mut centro.utilidades, &centro.ultima)
-                                }
+                                Vista::Utilidades => utilidades::caja(
+                                    ui,
+                                    &mut centro.utilidades,
+                                    &centro.ultima,
+                                    centro.bateria.as_ref(),
+                                ),
                                 Vista::Inicio => {
                                     nueva_vista = nueva_vista.or_else(|| {
                                         inicio(
@@ -1102,13 +1105,13 @@ fn mostrar_hardware(
         }
     }
     ui.add_space(ESPACIADO_SECCION);
-    if let Some(bateria) = crate::sistema::energia::bateria() {
+    if let Some(bateria) = centro.bateria.as_ref() {
         ui.add_space(ESPACIADO_SECCION);
         tarjeta(ui, |ui| {
             ui.label(titular("BATERÍA Y ENERGÍA", 13.).color(super::estilos::color_ambar()));
             ui.label(titular(bateria.resumen(), 20.));
             ui.label(bateria.detalle_capacidad());
-            ui.weak("Datos nativos de Windows · se consultan solo en equipos portátiles.");
+            ui.weak("Datos nativos de Windows · refresco cada 5 s solo en equipos portátiles.");
         });
     }
     ui.add_space(ESPACIADO_SECCION);
@@ -1123,9 +1126,10 @@ fn mostrar_hardware(
             tarjeta(ui, |ui| {
                 ui.strong(disco.nombre());
                 let mut detalles = vec![format!("Interfaz {}", disco.interfaz), disco.tipo.clone()];
-                if let Some(bytes) = disco.bytes {
-                    detalles.push(formatear_bytes(bytes));
-                }
+                detalles.push(match disco.bytes {
+                    Some(bytes) => formatear_bytes(bytes),
+                    None => "Capacidad no disponible".into(),
+                });
                 ui.label(detalles.join(" · "));
                 ui.horizontal_wrapped(|ui| {
                     match disco.temperatura_c {
@@ -1391,6 +1395,30 @@ fn mostrar_pantalla_procesos(
                     p.duracion / 60,
                     p.padre.map_or_else(|| "—".into(), |v| v.to_string())
                 ));
+                // La ruta se consulta una sola vez al abrir el detalle, no en cada muestra.
+                if !matches!(
+                    &centro.ruta_seleccionada,
+                    Some((cpid, cinicio, _)) if *cpid == pid && *cinicio == inicio
+                ) {
+                    centro.ruta_seleccionada =
+                        Some((pid, inicio, crate::sistema::procesos::ruta_ejecutable(pid)));
+                }
+                match &centro.ruta_seleccionada {
+                    Some((_, _, Some(ruta))) => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak("Ejecutable:");
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(ruta).monospace()).truncate(),
+                            )
+                            .on_hover_text(ruta);
+                        });
+                    }
+                    _ => {
+                        ui.weak(
+                            "Ruta del ejecutable no disponible (proceso protegido o ya cerrado).",
+                        );
+                    }
+                }
                 ui.collapsing(
                     format!("Conexiones TCP ({})", tcp.get(&pid).copied().unwrap_or(0)),
                     |ui| {

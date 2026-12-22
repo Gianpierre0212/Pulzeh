@@ -60,10 +60,11 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Cola compartida `sistema/trabajos.rs` con 3 trabajadores fijos y resultado por canal: limpieza, impulso de RAM, diagnóstico de red, planes de energía, escaneo de temporales e inventario de hardware ya no crean un hilo por operación. Los canales de muestreo siguen acotados a 1 y las pantallas evitan duplicar trabajos; al cerrar la app los hilos de monitorización y GPU terminan al cerrarse sus canales.
 - [x] Todos los bloques `unsafe` (hardware, sensores de energía, red, rendimiento, mantenimiento) llevan comentario `SAFETY` con la justificación de validez, tamaños y liberación de recursos. Pruebas nuevas de la cola de trabajos: 21 superadas, 1 ignorada (`auxiliar_ram`).
 
-## FASE 4 — Monitorización y precisión de datos ⏳
-- [ ] Hardware: CPU, núcleos, RAM, GPU nativa, volúmenes, discos físicos (tipo, capacidad, temperatura, salud si Windows la informa).
-- [ ] Sensores: origen explícito (ACPI / almacenamiento) y estado "No disponible" honesto.
-- [ ] Procesos: ruta del ejecutable y detalles adicionales sin coste por muestra.
+## FASE 4 — Monitorización y precisión de datos ✅
+- [x] Hardware: CPU y núcleos lógicos, RAM, GPU desde registro de Windows, volúmenes lógicos, discos físicos con interfaz, tipo, **capacidad explícita como "No disponible"** si Windows no la expone, temperatura y salud con "No disponible" cuando faltan, y batería en portátiles.
+- [x] Sensores: nueva estructura `Sensor { origen, nombre, valor }`; la interfaz muestra el origen explícito ("Almacenamiento · IOCTL nativo") y distingue "No disponible" para CPU/GPU si Windows no los expone.
+- [x] Batería cacheada en `Centro` y refrescada cada 5 s solo si `CallNtPowerInformation` confirma batería; la interfaz ya no llama a APIs de energía en cada repintado.
+- [x] Procesos: nuevo `sistema/procesos.rs::ruta_ejecutable` con `QueryFullProcessImageNameW`; la ruta se consulta una sola vez al abrir el detalle del proceso seleccionado y se cachea por PID e instante de inicio, sin coste por muestra. Pruebas: 23 superadas, 1 ignorada.
 
 ## FASE 5 — Optimización avanzada de RAM y procesos ⏳
 - [ ] Revisar salvaguardas de `recortar` y prioridad.

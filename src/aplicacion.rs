@@ -24,6 +24,7 @@ pub struct AplicacionPulzeh {
     discos_fisicos: Vec<sistema::hardware::DiscoFisico>,
     ultima_actualizacion_hardware: Instant,
     ultima_actualizacion_disco: Instant,
+    ultima_actualizacion_energia: Instant,
     // Indica la pantalla que está actualmente activa.
     vista_actual: modelos::Vista,
     filtro_procesos: String,
@@ -55,7 +56,9 @@ impl AplicacionPulzeh {
         let logo_pulzeh =
             contexto.load_texture("logo_pulzeh", color_logo, egui::TextureOptions::LINEAR);
 
-        let centro = modelos::Centro::cargar();
+        let mut centro = modelos::Centro::cargar();
+        // Solo los equipos con batería confirmada por Windows consultan energía.
+        centro.bateria = sistema::energia::bateria();
         interfaz::estilos::aplicar(contexto, centro.claro);
         let mut sistema = System::new();
         sistema.refresh_cpu_all();
@@ -87,6 +90,7 @@ impl AplicacionPulzeh {
             discos_fisicos: Vec::new(),
             ultima_actualizacion_hardware: Instant::now(),
             ultima_actualizacion_disco: Instant::now(),
+            ultima_actualizacion_energia: Instant::now(),
             filtro_procesos: String::new(),
             historial_cpu: std::collections::VecDeque::new(),
             historial_memoria: std::collections::VecDeque::new(),
@@ -132,6 +136,12 @@ impl eframe::App for AplicacionPulzeh {
         ) && !contexto.input(|i| i.viewport().minimized.unwrap_or(false));
         self.pausar_gpu
             .store(!gpu_visible, std::sync::atomic::Ordering::Relaxed);
+        if sistema::energia::es_portatil()
+            && self.ultima_actualizacion_energia.elapsed().as_secs() >= 5
+        {
+            self.centro.bateria = sistema::energia::bateria();
+            self.ultima_actualizacion_energia = Instant::now();
+        }
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
         self.centro.asistente.recibir();
         let termico = self.vista_actual == modelos::Vista::Hardware

@@ -137,7 +137,12 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
         }
     });
 }
-pub(super) fn caja(ui: &mut Ui, u: &mut Utilidades, tiempo: &str) {
+pub(super) fn caja(
+    ui: &mut Ui,
+    u: &mut Utilidades,
+    tiempo: &str,
+    bateria: Option<&energia::Bateria>,
+) {
     mostrar_cabecera(
         ui,
         "Herramientas",
@@ -147,7 +152,7 @@ pub(super) fn caja(ui: &mut Ui, u: &mut Utilidades, tiempo: &str) {
     ui.add_space(14.);
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            if let Some(bateria) = energia::bateria() {
+            if let Some(bateria) = bateria {
                 // Solo los portátiles muestran y consultan el estado de la batería.
                 ui.label(titular(bateria.resumen(), 18.).color(color_acento()));
                 ui.separator();

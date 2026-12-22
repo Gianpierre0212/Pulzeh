@@ -18,4 +18,6 @@ pub mod trabajos;
 
 pub mod muestreo;
 
+pub mod procesos;
+
 pub mod utilidades;

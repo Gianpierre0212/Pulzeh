@@ -70,7 +70,7 @@ pub fn mostrar(
                             .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
                     );
                     ui.label(
-                        egui::RichText::new("ASISTENTE PARA PC")
+                        egui::RichText::new("CONTROL DEL SISTEMA")
                             .size(10.0)
                             .strong()
                             .color(super::estilos::color_secundario()),
@@ -79,7 +79,7 @@ pub fn mostrar(
 
                 ui.add_space(12.0);
                 ui.label(
-                    egui::RichText::new("ESPACIO DE TRABAJO")
+                    egui::RichText::new("MENÚ PRINCIPAL")
                         .small()
                         .strong()
                         .color(super::estilos::color_secundario()),
@@ -145,7 +145,7 @@ pub fn mostrar(
                             3.0,
                             super::componentes::color_nombre_estado("Normal"),
                         );
-                        ui.add_space(6.0);
+                        ui.add_space(15.0);
                         ui.label(
                             egui::RichText::new(if centro.ahorro {
                                 "AHORRO  ·  3 s"
@@ -182,6 +182,7 @@ pub fn mostrar(
                                 historial_memoria,
                                 filtro_procesos,
                                 componentes,
+                                discos,
                             )
                         });
                     }
@@ -625,6 +626,9 @@ fn mostrar_cabecera_dashboard(
 
 fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
     ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(4., 52.), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(r, 2, super::estilos::color_acento());
         ui.vertical(|ui| {
             ui.heading(
                 titular(titulo, 29.)

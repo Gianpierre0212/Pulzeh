@@ -113,8 +113,10 @@ impl eframe::App for AplicacionPulzeh {
         let intervalo = if self.centro.ahorro { 3 } else { 1 };
         self.centro.asistente.recibir();
         let termico = self.vista_actual == modelos::Vista::Hardware
-            || (self.vista_actual == modelos::Vista::Inicio && self.centro.asistente.tema == 6);
+            || (self.vista_actual == modelos::Vista::Inicio
+                && self.centro.asistente.herramienta == Some(6));
         if self.centro.asistente.tareas.actualizar(termico) {
+            self.discos.refresh(true);
             self.centro.asistente.temporales = None;
             self.centro.asistente.analizar();
         }

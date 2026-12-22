@@ -13,7 +13,9 @@ use windows_sys::Win32::{
     Foundation::*,
     Storage::FileSystem::*,
     System::{
-        ProcessStatus::K32EmptyWorkingSet, RemoteDesktop::ProcessIdToSessionId, Threading::*,
+        ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        RemoteDesktop::ProcessIdToSessionId,
+        Threading::*,
     },
 };
 
@@ -118,7 +120,7 @@ pub struct Tareas {
     pub sensores: Vec<String>,
     pub consulta: Option<Receiver<Vec<String>>>,
     pub hora: Option<Instant>,
-    pub objetivo: Option<(u32, u64, String, u64)>,
+    pub objetivo: Option<(u32, u64)>,
     pub memoria: String,
     pub temas: Vec<usize>,
     pub respuesta: String,
@@ -192,43 +194,48 @@ impl Tareas {
             return;
         }
         self.red = Some(ejecutar(move || {
-            if limpiar {
-                let Some(ruta) = std::env::var_os("SystemRoot") else {
-                    return "No se localizó Windows".into();
-                };
-                let ok =
-                    std::process::Command::new(PathBuf::from(ruta).join("System32/ipconfig.exe"))
-                        .arg("/flushdns")
-                        .creation_flags(0x08000000)
-                        .output()
-                        .is_ok_and(|o| o.status.success());
-                if ok {
-                    "Windows vació la caché DNS. Repite la prueba para comprobar la resolución."
-                        .into()
-                } else {
-                    "Windows no pudo vaciar la caché DNS. Comprueba los permisos.".into()
-                }
-            } else {
-                use std::net::{TcpStream, ToSocketAddrs};
-                let t = Instant::now();
-                let Ok(direcciones) = ("www.microsoft.com", 443).to_socket_addrs() else {
-                    return "No se pudo resolver www.microsoft.com. Revisa tu conexión y el DNS."
-                        .into();
-                };
-                let dns = t.elapsed().as_millis();
-                for dir in direcciones.take(4) {
-                    let t = Instant::now();
-                    if TcpStream::connect_timeout(&dir, std::time::Duration::from_secs(2)).is_ok() {
-                        return format!(
-                            "Resolución local {dns} ms · Conexión TCP a Microsoft {} ms",
-                            t.elapsed().as_millis()
-                        );
-                    }
-                }
-                format!("Resolución {dns} ms · No se logró conectar al puerto 443 de Microsoft")
+            let antes = probar_conexion();
+            if !limpiar {
+                return antes;
             }
+            let Some(ruta) = std::env::var_os("SystemRoot") else {
+                return "No se localizó Windows".into();
+            };
+            let ok = std::process::Command::new(PathBuf::from(ruta).join("System32/ipconfig.exe"))
+                .arg("/flushdns")
+                .creation_flags(0x08000000)
+                .output()
+                .is_ok_and(|o| o.status.success());
+            if !ok {
+                return format!(
+                    "No se pudo vaciar la caché. Revisa los permisos.\nPrueba · {antes}"
+                );
+            }
+            format!(
+                "Caché DNS vaciada por Windows\nAntes · {antes}\nDespués · {}",
+                probar_conexion()
+            )
         }));
     }
+}
+
+fn probar_conexion() -> String {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let t = Instant::now();
+    let Ok(direcciones) = ("www.microsoft.com", 443).to_socket_addrs() else {
+        return "No se pudo resolver www.microsoft.com. Revisa tu conexión y el DNS.".into();
+    };
+    let dns = t.elapsed().as_millis();
+    for dir in direcciones.take(4) {
+        let t = Instant::now();
+        if TcpStream::connect_timeout(&dir, std::time::Duration::from_secs(2)).is_ok() {
+            return format!(
+                "Resolución local {dns} ms · Conexión TCP a Microsoft {} ms",
+                t.elapsed().as_millis()
+            );
+        }
+    }
+    format!("Resolución {dns} ms · No se logró conectar al puerto 443 de Microsoft")
 }
 
 fn temperaturas() -> Vec<String> {
@@ -262,10 +269,11 @@ Get-PhysicalDisk | ForEach-Object {$n=$_.FriendlyName;$t=($_ | Get-StorageReliab
 }
 
 // El recorte libera páginas residentes. Windows puede volver a cargarlas al instante.
-pub fn recortar(pid: u32, inicio: u64) -> bool {
+pub fn misma_sesion(pid: u32) -> bool {
     unsafe {
         let (mut sesion, mut mia) = (0, 0);
-        if pid <= 4
+        if pid == std::process::id()
+            || pid <= 4
             || ProcessIdToSessionId(pid, &mut sesion) == 0
             || ProcessIdToSessionId(std::process::id(), &mut mia) == 0
             || sesion == 0
@@ -273,9 +281,23 @@ pub fn recortar(pid: u32, inicio: u64) -> bool {
         {
             return false;
         }
-        let h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, 0, pid);
+        true
+    }
+}
+
+// Se toman ambas lecturas con el mismo identificador abierto para evitar comparar procesos distintos.
+pub fn recortar(pid: u32, inicio: u64) -> Option<(u64, Option<u64>)> {
+    if !misma_sesion(pid) {
+        return None;
+    }
+    unsafe {
+        let h = OpenProcess(
+            PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA | PROCESS_VM_READ,
+            0,
+            pid,
+        );
         if h.is_null() {
-            return false;
+            return None;
         }
         let mut critico = 1;
         let mut t = [FILETIME::default(); 4];
@@ -283,9 +305,20 @@ pub fn recortar(pid: u32, inicio: u64) -> bool {
             && critico == 0
             && GetProcessTimes(h, &mut t[0], &mut t[1], &mut t[2], &mut t[3]) != 0
             && (((t[0].dwHighDateTime as u64) << 32) | t[0].dwLowDateTime as u64) / 10_000_000
-                == inicio + 11_644_473_600
-            && K32EmptyWorkingSet(h) != 0;
+                == inicio + 11_644_473_600;
+        let medir = || {
+            let mut datos = PROCESS_MEMORY_COUNTERS::default();
+            let tam = std::mem::size_of_val(&datos) as u32;
+            datos.cb = tam;
+            (K32GetProcessMemoryInfo(h, &mut datos, tam) != 0)
+                .then_some(datos.WorkingSetSize as u64)
+        };
+        let resultado = if ok {
+            medir().and_then(|antes| (K32EmptyWorkingSet(h) != 0).then(|| (antes, medir())))
+        } else {
+            None
+        };
         CloseHandle(h);
-        ok
+        resultado
     }
 }

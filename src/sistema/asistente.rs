@@ -21,7 +21,7 @@ pub struct Asistente {
     pub actual: Option<Revision>,
     pub anterior: Option<Revision>,
     pub consulta: String,
-    pub tema: usize,
+    pub herramienta: Option<usize>,
     pub planes: Vec<(String, String)>,
     pub activo: String,
     pub previo: String,
@@ -43,18 +43,7 @@ impl Asistente {
             r.cpu += cpu / 5.;
             r.ram += ram / 5.;
             r.cantidad += 1;
-            let unidad = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-            r.libre = discos
-                .list()
-                .iter()
-                .find(|d| {
-                    d.mount_point()
-                        .to_string_lossy()
-                        .trim_end_matches('\\')
-                        .eq_ignore_ascii_case(&unidad)
-                        && d.total_space() > 0
-                })
-                .map(|d| d.available_space());
+            r.libre = espacio_libre(discos);
         }
     }
     pub fn energia(&mut self, plan: Option<String>) {
@@ -252,4 +241,19 @@ fn temporales() -> Temporales {
         }
     }
     datos
+}
+
+pub fn espacio_libre(discos: &sysinfo::Disks) -> Option<u64> {
+    let unidad = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    discos
+        .list()
+        .iter()
+        .find(|d| {
+            d.mount_point()
+                .to_string_lossy()
+                .trim_end_matches('\\')
+                .eq_ignore_ascii_case(&unidad)
+                && d.total_space() > 0
+        })
+        .map(|d| d.available_space())
 }

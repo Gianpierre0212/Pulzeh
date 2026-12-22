@@ -6,7 +6,7 @@ pub fn aplicar(contexto: &egui::Context) {
     visuales.panel_fill = color_fondo();
     visuales.window_fill = color_superficie();
     visuales.faint_bg_color = color_superficie_suave();
-    visuales.extreme_bg_color = egui::Color32::from_rgb(10, 13, 17);
+    visuales.extreme_bg_color = egui::Color32::from_rgb(9, 19, 30);
     visuales.code_bg_color = color_superficie_suave();
     visuales.override_text_color = Some(color_texto());
     visuales.hyperlink_color = color_acento();
@@ -33,6 +33,7 @@ pub fn aplicar(contexto: &egui::Context) {
     visuales.widgets.hovered.weak_bg_fill = color_seleccion();
     visuales.widgets.active.weak_bg_fill = color_seleccion();
     visuales.widgets.noninteractive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
+    visuales.weak_text_color = Some(color_secundario());
     visuales.button_frame = true;
     visuales.collapsing_header_frame = false;
 
@@ -89,19 +90,19 @@ pub fn cargar_fuente_sistema(contexto: &egui::Context) {
 }
 
 pub fn color_fondo() -> egui::Color32 {
-    egui::Color32::from_rgb(12, 14, 24)
+    egui::Color32::from_rgb(8, 15, 24)
 }
 
 pub fn color_barra_lateral() -> egui::Color32 {
-    egui::Color32::from_rgb(18, 20, 34)
+    egui::Color32::from_rgb(12, 22, 34)
 }
 
 pub fn color_superficie() -> egui::Color32 {
-    egui::Color32::from_rgb(25, 28, 45)
+    egui::Color32::from_rgb(17, 30, 44)
 }
 
 pub fn color_superficie_suave() -> egui::Color32 {
-    egui::Color32::from_rgb(38, 42, 63)
+    egui::Color32::from_rgb(28, 45, 64)
 }
 
 pub fn color_pista() -> egui::Color32 {
@@ -109,11 +110,11 @@ pub fn color_pista() -> egui::Color32 {
 }
 
 pub fn color_borde() -> egui::Color32 {
-    egui::Color32::from_rgb(49, 54, 78)
+    egui::Color32::from_rgb(39, 59, 78)
 }
 
 pub fn color_seleccion() -> egui::Color32 {
-    egui::Color32::from_rgb(46, 51, 82)
+    egui::Color32::from_rgb(24, 72, 80)
 }
 
 pub fn color_texto() -> egui::Color32 {
@@ -127,7 +128,7 @@ pub fn color_acento() -> egui::Color32 {
 
 /// Azul diferenciador para representar la memoria RAM.
 pub fn color_memoria() -> egui::Color32 {
-    egui::Color32::from_rgb(147, 162, 255)
+    egui::Color32::from_rgb(124, 179, 255)
 }
 
 /// Color secundario de etiquetas y texto de apoyo.

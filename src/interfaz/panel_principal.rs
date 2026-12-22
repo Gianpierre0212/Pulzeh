@@ -102,18 +102,50 @@ pub fn mostrar(
                         ui.label(titular("PULZEH", 20.).color(super::estilos::color_acento()));
                     }
                     ui.add_space(10.);
-                    ui.spacing_mut().item_spacing.y = if compacto { 4. } else { 8. };
-                    for (vista, icono, titulo) in [
-                        (Vista::Inicio, Icono::Resumen, "Inicio"),
-                        (Vista::Dashboard, Icono::Procesos, "Rendimiento"),
-                        (Vista::Hardware, Icono::Hardware, "Hardware"),
-                        (Vista::Procesos, Icono::Lista, "Procesos"),
-                        (Vista::Espacio, Icono::Disco, "Almacenamiento"),
-                        (Vista::Utilidades, Icono::Caja, "Herramientas"),
-                        (Vista::Centro, Icono::Brillo, "Preferencias"),
-                    ] {
-                        if boton_navegacion(ui, icono, titulo, vista_actual == vista) {
-                            nueva_vista = Some(vista);
+                    // Navegación agrupada: principal, equipo y gestión.
+                    type EntradaNav = (Vista, Icono, &'static str);
+                    let grupos: [(&str, &[EntradaNav]); 3] = [
+                        (
+                            "Principal",
+                            &[
+                                (Vista::Inicio, Icono::Resumen, "Inicio"),
+                                (Vista::Dashboard, Icono::Procesos, "Rendimiento"),
+                            ],
+                        ),
+                        (
+                            "Equipo",
+                            &[
+                                (Vista::Hardware, Icono::Hardware, "Hardware"),
+                                (Vista::Procesos, Icono::Lista, "Procesos"),
+                                (Vista::Espacio, Icono::Disco, "Almacenamiento"),
+                            ],
+                        ),
+                        (
+                            "Gestión",
+                            &[
+                                (Vista::Utilidades, Icono::Caja, "Herramientas"),
+                                (Vista::Centro, Icono::Brillo, "Preferencias"),
+                            ],
+                        ),
+                    ];
+                    for (indice, (grupo, entradas)) in grupos.into_iter().enumerate() {
+                        if indice > 0 {
+                            ui.add_space(if compacto { 4. } else { 10. });
+                        }
+                        if !compacto {
+                            ui.label(
+                                egui::RichText::new(grupo.to_uppercase())
+                                    .size(10.0)
+                                    .strong()
+                                    .color(super::estilos::color_secundario()),
+                            );
+                            ui.add_space(2.);
+                        }
+                        ui.spacing_mut().item_spacing.y = if compacto { 4. } else { 6. };
+                        for &(vista, icono, titulo) in entradas {
+                            if boton_navegacion(ui, icono, titulo, vista_actual == vista) {
+                                nueva_vista = Some(vista);
+                            }
                         }
                     }
                 });
@@ -1119,7 +1151,10 @@ fn mostrar_hardware(
     ui.add_space(9.0);
     if discos_fisicos.is_empty() {
         tarjeta(ui, |ui| {
-            ui.label("No disponible: Windows no expuso detalles de discos físicos.");
+            estado_vacio(
+                ui,
+                "No disponible: Windows no expuso detalles de discos físicos.",
+            );
         });
     } else {
         for disco in discos_fisicos {
@@ -1525,7 +1560,10 @@ fn mostrar_pantalla_procesos(
     });
     tarjeta(ui, |ui| {
         if procesos.is_empty() {
-            ui.label("Sin coincidencias. Prueba otro nombre o quita el filtro TCP.");
+            estado_vacio(
+                ui,
+                "Sin coincidencias. Prueba otro nombre o quita el filtro TCP.",
+            );
             return;
         }
         use super::estilos::*;
@@ -1825,7 +1863,7 @@ fn detalle_plegable(
 
 fn mostrar_detalle_adaptadores(ui: &mut egui::Ui, estadisticas: &EstadisticasRed) {
     if estadisticas.detalles_interfaces.is_empty() {
-        ui.label("No se detectaron adaptadores de red.");
+        estado_vacio(ui, "No se detectaron adaptadores de red.");
     }
     for interfaz in &estadisticas.detalles_interfaces {
         ui.push_id(&interfaz.nombre, |ui| {
@@ -1864,7 +1902,7 @@ fn mostrar_detalle_conexiones(ui: &mut egui::Ui, estadisticas: &EstadisticasRed)
         .color(super::estilos::color_secundario()),
     );
     if estadisticas.conexiones_tcp.is_empty() {
-        ui.label("No se detectaron conexiones TCP activas.");
+        estado_vacio(ui, "No se detectaron conexiones TCP activas.");
         return;
     }
 
@@ -1921,6 +1959,17 @@ fn insignia_estado_con_color(ui: &mut egui::Ui, estado: &str, color: egui::Color
                     .color(color),
             );
         });
+}
+
+/// Mensaje uniforme para estados vacíos, sin datos o listas sin resultados.
+fn estado_vacio(ui: &mut egui::Ui, texto: &str) {
+    ui.add_space(4.);
+    ui.label(
+        egui::RichText::new(texto)
+            .size(14.)
+            .color(super::estilos::color_secundario()),
+    );
+    ui.add_space(4.);
 }
 
 fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
@@ -2142,7 +2191,7 @@ fn diagnostico(
             }
         });
         if c.avisos.is_empty() {
-            ui.label("Sin cambios de alerta registrados.");
+            estado_vacio(ui, "Sin cambios de alerta registrados.");
         } else {
             if ui.button("Vaciar historial de alertas").clicked() {
                 c.avisos.clear();

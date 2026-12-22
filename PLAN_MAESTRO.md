@@ -90,8 +90,10 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Cada respuesta del asistente adjunta evidencia real de la muestra: picos de CPU/RAM, correlación de Pearson entre ambos solo con ≥ 6 muestras y variación, coincidencias sobre el umbral, proceso con más CPU (normalizado por núcleos lógicos) y con más RAM, estado de red y batería con su salud cuando existe. Sin datos suficientes se indica explícitamente en lugar de estimar.
 - [x] En Inicio, si la consulta se hace sin muestra de procesos, se solicita una muestra con procesos y la respuesta se completa automáticamente al llegar (caduca a los 10 s). Pruebas de evidencia, correlación y ausencia honesta de datos añadidas: 32 superadas, 1 ignorada.
 
-## FASE 11 — Rediseño integral de interfaz ⏳
-- [ ] Navegación agrupada, estados consistentes, modo claro/oscuro completos.
+## FASE 11 — Rediseño integral de interfaz ✅
+- [x] Barra lateral con navegación agrupada en tres secciones etiquetadas: Principal (Inicio, Rendimiento), Equipo (Hardware, Procesos, Almacenamiento) y Gestión (Herramientas, Preferencias). En ventanas bajas el modo compacto oculta las etiquetas sin perder los accesos.
+- [x] Estado vacío unificado (`estado_vacio`) para listas sin resultados o sin datos: discos físicos no expuestos, búsqueda de procesos sin coincidencias, adaptadores de red, conexiones TCP e historial de alertas.
+- [x] Modo claro/oscuro revisado en todos los widgets personalizados: no quedan colores de texto fijos fuera de la paleta; el botón de acción destructiva es rojo con texto blanco en ambos temas y la prueba de contraste WCAG AA (≥ 4,5:1) cubre texto y acentos sobre los tres fondos en ambos temas. Pruebas: 32 superadas, 1 ignorada.
 
 ## FASE 12 — Animaciones, fluidez y accesibilidad ⏳
 - [ ] 30 FPS máx. en animaciones decorativas, pausa en reposo/minimizado, movimiento reducido.

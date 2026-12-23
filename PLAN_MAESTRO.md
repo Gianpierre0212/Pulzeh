@@ -41,12 +41,12 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
   - PULZEH CPU media 0,16 % / máx 2,73 % / p95 0,78 %; RAM residente 120,8 MB; hilos 18; handles 414.
   - CPU sistema media 2,8 % / máx 13,6 %; CPU PowerShell+WMI media 0,54 % / máx 1,95 % (sin procesos nuevos de PULZEH).
   - Frente al pico base de 42,19 % de CPU externa y 5 PowerShell + 5 conhost por minuto, desaparece el pico periódico.
-- [ ] Repetir la medición ≥ 10 veces en Fase 14 para la tabla comparativa final.
+- [x] Repetir la medición ≥ 10 veces en Fase 14 para la tabla comparativa final: 10 ciclos, Hardware SYS 2,2 % / máx 14,4 %; EXT 0,84 % / máx 2,34 %; sin procesos auxiliares nuevos; detalles en `RENDIMIENTO.md`.
 
 ## FASE 2 — Reducir consumo de CPU, GPU y RAM ✅
 - [x] Detección de portátil con `CallNtPowerInformation(SystemBatteryState)`: la batería solo se consulta y muestra con `BatteryPresent`. Nuevo `src/sistema/energia.rs` con porcentaje, carga/descarga, tiempo restante y capacidades en mWh (solo si Windows las expone). El script `medir.ps1` registra energía únicamente si detecta batería.
 - [x] `Vec::remove(0)` sustituido por `VecDeque` acotado en historiales de CPU, RAM y GPU.
-- [x] Animación decorativa de Inicio limitada a 30 FPS (33 ms), pausada al perder foco, minimizar, reducir movimiento o modo ahorro.
+- [x] Animación decorativa de Inicio limitada inicialmente a 30 FPS (33 ms) y ajustada a 20 FPS (50 ms) tras las mediciones de Fase 14; pausada al perder foco, minimizar, reducir movimiento o modo ahorro.
 - [x] Hilo de GPU pausado cuando la ventana está minimizada o la vista no muestra el motor gráfico; al reanudar descarta el intervalo pausado.
 - [x] Perfil `release`: `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`.
 - [x] Medición tras Fase 2 (laptop, AC 88 % cargando):
@@ -96,18 +96,23 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Modo claro/oscuro revisado en todos los widgets personalizados: no quedan colores de texto fijos fuera de la paleta; el botón de acción destructiva es rojo con texto blanco en ambos temas y la prueba de contraste WCAG AA (≥ 4,5:1) cubre texto y acentos sobre los tres fondos en ambos temas. Pruebas: 32 superadas, 1 ignorada.
 
 ## FASE 12 — Animaciones, fluidez y accesibilidad ✅
-- [x] Animación de Inicio limitada a 30 FPS (33 ms) y en pausa con movimiento reducido, modo ahorro, ventana minimizada o sin foco; transiciones de tarjetas desactivadas con \"Reducir movimiento\".
+- [x] Animación de Inicio limitada a 20 FPS (50 ms) y en pausa con movimiento reducido, modo ahorro, ventana minimizada o sin foco; transiciones de tarjetas desactivadas con \"Reducir movimiento\".
 - [x] Accesibilidad: atajos de teclado Alt+1…Alt+7 para cambiar de sección (desactivados mientras hay un modal abierto), activación con Enter/Espacio y anillo de foco visible en navegación lateral, tarjetas de herramientas y filas de procesos; información accesible (`widget_info`) en filas de procesos y tooltips con el atajo en cada sección. Pruebas: 32 superadas, 1 ignorada.
 
 ## FASE 13 — Auditoría de seguridad y dependencias ✅
 - [x] `cargo audit`: corregida la vulnerabilidad RUSTSEC-2026-0592 (`url` 2.5.8 → 2.5.9, arrastrada por `webbrowser`/`eframe`); quedan solo avisos de mantenimiento/yanked en dependencias transitivas sin versión corregida disponible (`paste`, `ttf-parser`, `zbus_names`, `zvariant`, `owned_ttf_parser`, `pin-project-lite`, `serde` 1.0.229), documentados en `SEGURIDAD.md`.
 - [x] Revisados `unsafe` (todos con comentario `SAFETY`), `unwrap`/`expect` (solo queda `expect` sobre PNG incrustados al iniciar y se eliminó un `unwrap` en el gráfico de Inicio), comandos externos (rutas absolutas de Windows con argumentos fijos, sin shell ni entrada del usuario) y características acotadas de `sysinfo`/`windows-sys`. `cargo clippy --locked --all-targets -- -D warnings` limpio. Pruebas: 32 superadas, 1 ignorada.
 
-## FASE 14 — Pruebas funcionales, visuales y de rendimiento ⏳
-- [ ] Pruebas unitarias/integración; capturas en varios tamaños y temas; mediciones ≥ 10 ciclos.
+## FASE 14 — Pruebas funcionales, visuales y de rendimiento ✅
+- [x] Pruebas unitarias e integración: 33 superadas, 1 ignorada por diseño (`auxiliar_ram`), 0 fallidas; nuevas pruebas de formato decimal y ruta del proceso propio. Cadena completa superada: `cargo fmt --check`, `cargo check --locked`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `cargo audit` (0 vulnerabilidades, 10 avisos documentados) y `cargo build --release --locked`.
+- [x] Capturas reales con `PrintWindow` en temas claro y oscuro, tamaños 1260×760, 1360×800 y 1024×620 lógicos (escala 125 %) en `docs/capturas/`: Inicio claro, Hardware oscuro, Inicio oscuro en modo compacto, Procesos claro y Preferencias oscuro. Se corrigió el script para ajustar al área de cliente lógica y se repitieron todas.
+- [x] Medición final de 10 ciclos completos (1 670 muestras): Hardware PULZEH 0,20 %, SYS 2,2 % / máx 14,4 %, EXT 0,84 % / máx 2,34 %, WS 111,7 MB, Priv 99,9 MB, 19 hilos, 418 handles; sin procesos `powershell`/`pwsh`/`WMIC`/`conhost` nuevos en Hardware. Base 1.0.0: SYS 4,1 % / máx 27,5 %, EXT 2,30 % / máx 42,19 %, WS 133,0 MB, Priv 106,3 MB, 18 hilos, 432 handles.
+- [x] Ajuste tras medición: la animación de Inicio a 30 FPS consumía 1,8 % en VueltaInicio (base 0,98 %); se fijó a 20 FPS (50 ms) y la tanda final dio 1,02 % en VueltaInicio y 1,03 % en TrasCambios (base 0,98 % y 1,01 %). Prueba directa de sensibilidad: 1,39 % / 0,86 % / 0,61 % / 0,38 % con 33 / 50 / 66 / 100 ms.
+- [x] Ejecutable final: 4 987 392 bytes (base 6 711 296; −25,7 %). Validación de `%SystemRoot%` antes de lanzar `cleanmgr.exe`; pruebas ejecutadas sobre el release final.
 
-## FASE 15 — Documentación y versión estable ⏳
-- [ ] README, ARQUITECTURA, RENDIMIENTO, SEGURIDAD, FUNCIONALIDADES, REGISTRO_DE_CAMBIOS, PRUEBAS.
+## FASE 15 — Documentación y versión estable ✅
+- [x] `README.md` actualizado a 2.0.0; nuevos `ARQUITECTURA.md`, `RENDIMIENTO.md`, `SEGURIDAD.md`, `FUNCIONALIDADES.md`, `PRUEBAS.md`, `REGISTRO_DE_CAMBIOS.md` y este plan actualizado.
+- [x] Versión `2.0.0` en `Cargo.toml` y `Cargo.lock`; commits locales en español, sin publicar en GitHub. Árbol de trabajo revisado y estado final documentado.
 
 ## Limitaciones conocidas
 - No hay sensores de CPU/GPU reales expuestos por ACPI en esta máquina (`MSAcpi_ThermalZoneTemperature` devuelve 0 filas). No se instalan controladores de terceros.

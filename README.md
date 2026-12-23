@@ -1,42 +1,95 @@
-# PULZEH 1.0.0
+# PULZEH 2.0.0
 
-Monitor local de rendimiento para Windows 10 y 11 de 64 bits, desarrollado en Rust con egui y sysinfo.
+Monitor local de rendimiento, diagnóstico y mantenimiento para Windows 10 y 11 de 64 bits, desarrollado en Rust con `eframe`/`egui`, `egui_plot`, `sysinfo` y APIs nativas de Windows.
 
-## Abrir la aplicación
+PULZEH muestra solo métricas reales: cuando Windows o el firmware no exponen un dato, aparece «No disponible» en lugar de una estimación. No incluye telemetría, no se eleva a administrador y no instala controladores.
 
-Desde la carpeta del proyecto con Rust MSVC x64 y el SDK de Windows 10/11 instaladas, ejecuta `cargo run --release --locked`. El ejecutable queda en `target/release/PULZEH.exe`.
+## Novedades principales de 2.0.0
 
-## Almacenamiento y herramientas
+- **Hardware sin PowerShell ni WMI:** adaptadores gráficos desde el registro de Windows, discos físicos y temperaturas de almacenamiento mediante IOCTL nativo. El pico periódico de CPU de la versión 1.0.0 desaparece.
+- **Menos recursos:** ejecutable un 25,7 % más pequeño que en 1.0.0, historiales acotados, refresco de discos cada 10 s, tabla de procesos liberada fuera de sus vistas, motor GPU en pausa cuando no se ve y animación de Inicio limitada a 20 FPS.
+- **Concurrencia acotada:** cola fija de tres trabajadores para acciones largas y canales de capacidad uno para el monitor y la GPU.
+- **Nuevas funciones:** inventario de solo lectura de aplicaciones de inicio, modo eficiencia EcoQoS, caché de miniaturas en la limpieza, resumen de almacenamiento por tipo de archivo, diagnóstico de red con ICMP real y evidencia medida en el asistente.
+- **Interfaz accesible:** navegación agrupada y compacta, atajos `Alt+1`…`Alt+7`, foco visible, activación por teclado, estados vacíos unificados y contraste WCAG AA en temas claro y oscuro.
+- **Auditoría:** 0 vulnerabilidades en `cargo audit`; `url` actualizada a 2.5.9.
 
-**Almacenamiento** muestra las unidades y permite buscar archivos grandes en las carpetas locales del perfil. El análisis consulta metadatos, omite enlaces y archivos sin conexión y conserva hasta 100 resultados. Se detiene al salir de la vista, alcanzar 100 000 entradas o superar 15 segundos entre consultas. Las carpetas redirigidas pueden no estar disponibles. **Ver carpeta** abre el Explorador sin eliminar archivos.
+El detalle está en [REGISTRO_DE_CAMBIOS.md](REGISTRO_DE_CAMBIOS.md) y las mediciones reales en [RENDIMIENTO.md](RENDIMIENTO.md).
 
-**Herramientas** muestra la alimentación del equipo y abre paneles de Windows para administrar el inicio, las aplicaciones, la seguridad, las actualizaciones y la conectividad. Las opciones disponibles dependen de Windows.
+## Requisitos y compilación
 
-## Asistente local
+- Windows 10 u 11 de 64 bits.
+- Rust estable con objetivo MSVC x64 y el SDK de Windows 10/11 (para `rc.exe`).
+- No requiere conexión a Internet para funcionar; solo para compilar dependencias o actualizar la auditoría.
 
-En Inicio, pulsa **Iniciar revisión**. Las medias corresponden a cinco muestras de CPU y RAM. El espacio libre se consulta al terminar. **Volver a medir** compara las medias en puntos porcentuales. Otras aplicaciones pueden influir en el resultado.
+```powershell
+cargo run --release --locked
+cargo test --locked
+cargo build --release --locked
+```
 
-Puedes escribir un síntoma o elegir una consulta rápida. El historial conserva las cinco últimas consultas en memoria hasta cerrar la aplicación o limpiar el historial. El asistente usa reglas locales. El inventario de limpieza se genera al abrir la herramienta y se libera al cerrarla. Permite elegir entre 24 horas, 7 días (predeterminado) y 30 días sin modificaciones, limita el recorrido a 50 000 entradas u ocho segundos y omite puntos de unión. El análisis no borra nada. En **Limpiar disco** se pueden seleccionar categorías enteras o filtrar y marcar archivos individuales de Temp, CrashDumps, D3DSCache e informes archivados de Windows en el perfil local. Fuera de Temp solo se admiten extensiones previstas para cada carpeta. Los volcados e informes sirven para diagnosticar errores. Las cachés pueden volver a generarse. La confirmación muestra todas las páginas seleccionadas y elimina de forma permanente. Revisa los nombres antes de confirmar. Los archivos en uso, modificados o protegidos se omiten. Para otras cachés y la papelera, abre el liberador de Windows.
+El ejecutable queda en `target/release/PULZEH.exe`. Para la cadena completa de calidad:
 
-**Impulso de RAM** permite seleccionar varios procesos de la sesión entre los 25 candidatos con mayor uso. Actualizar la lista reinicia la selección. **Aplicar impulso** pide a Windows reducir las páginas residentes sin cerrar las aplicaciones. El resultado distingue el cambio inmediato de los procesos y la variación de memoria disponible del equipo a los dos segundos. Las páginas compartidas y otras tareas afectan estas cifras. Esto puede causar recargas y no garantiza una mejora. **Reparar DNS** permite probar DNS y TCP con www.microsoft.com:443. La opción **Vaciar DNS y verificar** repite la prueba después de vaciar la caché de Windows. La prueba contacta con Microsoft solo al pulsar el botón.
+```powershell
+cargo fmt --check
+cargo check --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo audit
+cargo build --release --locked
+```
 
-**Temperaturas** consulta sensores disponibles, zonas térmicas, discos y proveedores WMI compatibles mientras se muestra la vista. La disponibilidad depende de permisos y controladores. Los tamaños usan MB y GB decimales.
+`build.rs` incrusta el icono y los recursos de Windows con `rc.exe`.
 
-En Energía aparecen los planes que Windows ofrece. El cambio es para todo el sistema y persiste tras salir. Puedes volver al plan anterior durante la sesión. Si solo existe un plan, no se ofrecen alternativas falsas.
+## Vistas
 
-## Guía rápida
+| Vista | Atajo | Qué ofrece |
+|---|---|---|
+| **Inicio** | `Alt+1` | Portada animada, revisión de cinco muestras de CPU/RAM/espacio, tarjetas en vivo, herramientas y asistente local con evidencia medida. |
+| **Rendimiento** | `Alt+2` | CPU y RAM con estado, últimas 60 muestras y gráficas, tráfico de red y detalle de adaptadores. |
+| **Hardware** | `Alt+3` | Procesador y núcleos lógicos, RAM, sistema operativo, gráficos del registro, volúmenes, discos físicos, sensores y batería en portátiles. |
+| **Procesos** | `Alt+4` | Búsqueda por nombre o PID, filtro TCP, orden por columnas, orden estable, detalle con ruta bajo demanda, prioridad reducida y modo eficiencia. |
+| **Almacenamiento** | `Alt+5` | Unidades, archivos grandes por umbral y carpeta, resumen por tipo y acceso a Configuración y papelera. |
+| **Herramientas** | `Alt+6` | Accesos a Configuración de Windows, aplicaciones de inicio de solo lectura y estado de batería. |
+| **Preferencias** | `Alt+7` | Tema, movimiento reducido, intervalo 1 s/3 s, umbral de alerta, historial de alertas y copia de muestras. |
 
-- **Rendimiento** muestra CPU, RAM, las últimas 60 muestras y el tráfico de los adaptadores. Los acumulados proceden del sistema. El resumen prioriza Ethernet y Wi-Fi conectados marcados como hardware sin filtro. El agregado de respaldo puede duplicar tráfico. Si no hay coincidencias se suman todas las interfaces.
-- **Hardware** permite revisar cada procesador lógico, volúmenes, sensores disponibles y nombres de adaptadores gráficos. La consulta de gráficos utiliza PowerShell y CIM al entrar por primera vez en Hardware. La temperatura puede corresponder al equipo en general.
-- **Procesos** permite buscar por nombre o PID exacto y ordenar pulsando una columna. Las filas se reordenan automáticamente cada cinco segundos salvo cuando el puntero está sobre ellas. **Fijar orden** mantiene la posición relativa de los procesos activos mientras se actualizan las cifras. **Reordenar** aplica el orden en ese momento. Despliega un nombre para consultar su proceso padre, duración y conexiones TCP. El porcentaje de CPU se calcula sobre la capacidad lógica total. La lista TCP no mide bytes por aplicación ni incluye UDP.
-- **Preferencias** permite elegir tema claro u oscuro y reducir el movimiento. Pulsa **Guardar preferencias** para conservar los cambios. La animación se pausa en modo ahorro, en segundo plano y al abrir herramientas. Esta pantalla muestra máximos y medias recientes y hasta 50 cambios de alerta durante la sesión. La alerta se activa cuando CPU o RAM alcanzan el umbral. El modo ahorro amplía el intervalo de 1 a 3 segundos. Guarda tus preferencias en `%LOCALAPPDATA%/Pulzeh-preferencias.txt`. Los botones de optimización abren opciones de Windows para que decidas qué cambiar.
+La barra lateral se agrupa en **Principal** (Inicio, Rendimiento), **Equipo** (Hardware, Procesos, Almacenamiento) y **Gestión** (Herramientas, Preferencias). En ventanas de menos de 670 px de alto se compacta sin ocultar accesos. `Alt+1`…`Alt+7` se desactivan con un diálogo modal abierto.
 
-## Rendimiento y control
+## Herramientas de Inicio
 
-La tabla de procesos y las conexiones TCP solo se consultan en las vistas que las necesitan. Al abrirlas, la primera medición puede tardar un intervalo. La lectura de GPU indica el motor más ocupado entre los adaptadores disponibles. Los sensores y discos se actualizan en Hardware. En Preferencias puedes copiar las últimas 60 muestras en formato delimitado por punto y coma. Las tasas de red del informe se expresan en bytes por segundo.
+- **Limpiar disco:** inventario de solo lectura de temporales y cachés del perfil local, con categorías, filtro, selección por archivo, confirmación por páginas y eliminación segura de archivos que no hayan cambiado. Incluye caché de miniaturas (`thumbcache_*.db` e `iconcache_*.db`).
+- **Impulso de RAM:** reduce páginas residentes de hasta 25 procesos elegidos sin cerrarlos y muestra el cambio medido a los dos segundos, sin garantizar mejoras.
+- **Reparar DNS:** mide resolución DNS, conexión TCP a `www.microsoft.com:443` e ICMP real a `1.1.1.1`; el vaciado de DNS es explícito y muestra antes y después.
+- **Temperaturas:** sensores de almacenamiento por IOCTL con origen visible; CPU y GPU solo si Windows las expone.
+- **Plan de energía:** lista y cambia planes con `powercfg.exe`, valida el identificador y permite volver al plan anterior durante la sesión.
+- **Aplicaciones de inicio:** lee claves `Run` y carpetas Startup sin modificarlas y abre la pantalla de inicio de Windows.
 
-En Procesos puedes reducir la prioridad de un proceso normal para dejar más tiempo de CPU a las demás tareas cuando compiten por recursos. Solo se ajusta un proceso a la vez. Usa Restaurar prioridad para deshacerlo. PULZEH intenta restaurarla al salir normalmente. Si fuerzas el cierre, el ajuste puede durar hasta que termine el proceso seleccionado.
+## Seguridad y privacidad
+
+- Las operaciones dañinas están acotadas por rutas canónicas, validación del archivo abierto y confirmación explícita; la eliminación es permanente y los archivos en uso se omiten.
+- Prioridad reducida y EcoQoS rechazan procesos críticos, propios, de otra sesión o con PID reutilizado, y restauran el estado al salir.
+- Los únicos comandos externos son utilidades de Windows (`explorer.exe`, `powercfg.exe`, `ipconfig.exe`, `cleanmgr.exe`) con argumentos fijos o validados y sin intérprete de comandos.
+- Las únicas conexiones de red las inicia el usuario al pulsar una prueba de diagnóstico.
+- Las preferencias se guardan en `%LOCALAPPDATA%\Pulzeh-preferencias.txt`; el resto de datos vive en memoria.
+
+Consulta [SEGURIDAD.md](SEGURIDAD.md) para el detalle de salvaguardas y avisos de dependencias.
+
+## Documentación
+
+- [PLAN_MAESTRO.md](PLAN_MAESTRO.md): estado y decisiones del proyecto fase por fase.
+- [ARQUITECTURA.md](ARQUITECTURA.md): capas, hilos, canales, módulos y frecuencias de refresco.
+- [FUNCIONALIDADES.md](FUNCIONALIDADES.md): guía completa de cada vista, herramienta y límite.
+- [RENDIMIENTO.md](RENDIMIENTO.md): metodología y comparativa medida entre 1.0.0 y 2.0.0.
+- [SEGURIDAD.md](SEGURIDAD.md): modelo de seguridad, operaciones sensibles y auditoría de dependencias.
+- [PRUEBAS.md](PRUEBAS.md): pruebas automáticas, funcionales, visuales y de rendimiento.
+- [REGISTRO_DE_CAMBIOS.md](REGISTRO_DE_CAMBIOS.md): cambios de la versión 2.0.0.
+
+## Límites conocidos
+
+- Las temperaturas de CPU/GPU y el estado SMART dependen de lo que exponga el firmware o Windows; en esta máquina ACPI no publica zonas térmicas y PULZEH muestra «No disponible».
+- Las conexiones por aplicación cuentan conexiones TCP activas, no bytes ni UDP.
+- El análisis de archivos grandes cubre cinco carpetas del perfil y devuelve hasta 100 resultados; las carpetas redirigidas pueden no estar disponibles.
+- La búsqueda de archivos grandes y los temporales tienen límites de entradas y tiempo para no bloquear el equipo; si se alcanzan, se marca el resultado como parcial.
 
 ## Desarrollo
 
-Usa `cargo fmt --check` y `cargo clippy --locked -- -D warnings` antes de integrar cambios. Para consultar avisos de dependencias usa `cargo audit` con cargo-audit instalado.
+Todas las cifras de los documentos son mediciones reales de la máquina de desarrollo (Windows 11, AMD Ryzen 7 170, 8 núcleos / 16 lógicos, 16 GB de RAM, pantalla 1920×1080 al 125 %). Las pruebas y mediciones se ejecutaron sobre `target/release/PULZEH.exe` con `--locked` y los cambios están confirmados en commits locales en español; no se ha publicado nada en GitHub.

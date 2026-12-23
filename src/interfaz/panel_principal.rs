@@ -2266,3 +2266,22 @@ fn diagnostico(
         }
     });
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn formatea_unidades_decimales_de_red_y_almacenamiento() {
+        assert_eq!(formatear_bytes(0), "0.00 MB");
+        assert_eq!(formatear_bytes(100), "< 0.01 MB");
+        assert_eq!(formatear_bytes(2_000_000), "2.00 MB");
+        assert_eq!(formatear_bytes(1_500_000_000), "1.50 GB");
+        assert_eq!(formatear_velocidad_red(125_000.0), "1.0 Mbps");
+        assert_eq!(formatear_velocidad_red(1_000.0), "8.0 Kbps");
+        assert_eq!(formatear_velocidad_red(10.0), "80 bps");
+        assert_eq!(formatear_bits_por_segundo(0), "No disponible");
+        assert_eq!(formatear_bits_por_segundo(500_000), "500 Kbps");
+        assert_eq!(formatear_bits_por_segundo(1_500_000), "1.5 Mbps");
+    }
+}

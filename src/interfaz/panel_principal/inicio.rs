@@ -88,7 +88,7 @@ fn portada(
     });
     if animar {
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+            .request_repaint_after(std::time::Duration::from_millis(50));
     }
     let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
     // Dos cintas con extremos suaves. El espacio central queda libre a cualquier escala.
@@ -833,9 +833,21 @@ fn contenido_herramienta(
             }
             ui.collapsing("Otras opciones de limpieza",|ui|ui.horizontal_wrapped(|ui| {
                     abrir(ui, "Almacenamiento de Windows", "storagesense", &mut c.mensaje);
-                    if ui.button("Más cachés y papelera…").on_hover_text("Elegir categorías en el Liberador de espacio de Windows").clicked(){
-                        let ruta=std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32/cleanmgr.exe");
-                        if std::process::Command::new(ruta).spawn().is_err(){c.mensaje="No se pudo abrir el liberador de espacio. Usa Almacenamiento de Windows.".into();}
+                    if ui
+                        .button("Más cachés y papelera…")
+                        .on_hover_text("Elegir categorías en el Liberador de espacio de Windows")
+                        .clicked()
+                    {
+                        let ruta = std::env::var_os("SystemRoot")
+                            .map(|r| std::path::PathBuf::from(r).join("System32/cleanmgr.exe"));
+                        let lanzado = ruta
+                            .as_ref()
+                            .is_some_and(|r| std::process::Command::new(r).spawn().is_ok());
+                        if !lanzado {
+                            c.mensaje =
+                                "No se pudo abrir el liberador de espacio. Usa Almacenamiento de Windows."
+                                    .into();
+                        }
                     }
                     if ui.button("Ver unidades").clicked() {
                         *destino = Some(Vista::Hardware);

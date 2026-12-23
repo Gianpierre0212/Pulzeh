@@ -47,6 +47,10 @@ mod pruebas {
         let ruta =
             ruta_ejecutable(std::process::id()).expect("la ruta propia debe estar accesible");
         assert!(std::path::Path::new(&ruta).is_absolute());
+        assert!(
+            ruta.to_lowercase().contains("pulzeh"),
+            "ruta inesperada: {ruta}"
+        );
     }
 
     #[test]

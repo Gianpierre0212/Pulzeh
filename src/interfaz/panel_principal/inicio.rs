@@ -317,7 +317,9 @@ fn portada(
                             Stroke::NONE,
                         ));
                     }
-                    p.circle_filled(*linea.last().unwrap(), 2.8, color);
+                    if let Some(&ultimo) = linea.last() {
+                        p.circle_filled(ultimo, 2.8, color);
+                    }
                     p.add(egui::Shape::line(linea, Stroke::new(1.8_f32, color)));
                 } else {
                     p.text(

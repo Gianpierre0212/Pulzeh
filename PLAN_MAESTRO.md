@@ -99,8 +99,9 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] Animación de Inicio limitada a 30 FPS (33 ms) y en pausa con movimiento reducido, modo ahorro, ventana minimizada o sin foco; transiciones de tarjetas desactivadas con \"Reducir movimiento\".
 - [x] Accesibilidad: atajos de teclado Alt+1…Alt+7 para cambiar de sección (desactivados mientras hay un modal abierto), activación con Enter/Espacio y anillo de foco visible en navegación lateral, tarjetas de herramientas y filas de procesos; información accesible (`widget_info`) en filas de procesos y tooltips con el atajo en cada sección. Pruebas: 32 superadas, 1 ignorada.
 
-## FASE 13 — Auditoría de seguridad y dependencias ⏳
-- [ ] Revisar `unsafe`, `unwrap`, comandos, dependencias, `cargo audit`, clippy.
+## FASE 13 — Auditoría de seguridad y dependencias ✅
+- [x] `cargo audit`: corregida la vulnerabilidad RUSTSEC-2026-0592 (`url` 2.5.8 → 2.5.9, arrastrada por `webbrowser`/`eframe`); quedan solo avisos de mantenimiento/yanked en dependencias transitivas sin versión corregida disponible (`paste`, `ttf-parser`, `zbus_names`, `zvariant`, `owned_ttf_parser`, `pin-project-lite`, `serde` 1.0.229), documentados en `SEGURIDAD.md`.
+- [x] Revisados `unsafe` (todos con comentario `SAFETY`), `unwrap`/`expect` (solo queda `expect` sobre PNG incrustados al iniciar y se eliminó un `unwrap` en el gráfico de Inicio), comandos externos (rutas absolutas de Windows con argumentos fijos, sin shell ni entrada del usuario) y características acotadas de `sysinfo`/`windows-sys`. `cargo clippy --locked --all-targets -- -D warnings` limpio. Pruebas: 32 superadas, 1 ignorada.
 
 ## FASE 14 — Pruebas funcionales, visuales y de rendimiento ⏳
 - [ ] Pruebas unitarias/integración; capturas en varios tamaños y temas; mediciones ≥ 10 ciclos.

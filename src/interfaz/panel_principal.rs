@@ -61,6 +61,8 @@ pub fn mostrar(
             (egui::Key::Num5, Vista::Espacio),
             (egui::Key::Num6, Vista::Utilidades),
             (egui::Key::Num7, Vista::Centro),
+            (egui::Key::Num8, Vista::Optimizar),
+            (egui::Key::Num9, Vista::Internet),
         ] {
             if contexto.input_mut(|i| i.consume_key(egui::Modifiers::ALT, tecla)) {
                 nueva_vista = Some(vista);
@@ -88,7 +90,7 @@ pub fn mostrar(
         .show(contexto, |ui| {
             // Reservamos el pie antes de medir el menú, incluso en ventanas bajas.
             let alto = ui.available_height();
-            let compacto = alto < 670.;
+            let compacto = alto < 665.;
             let menu = (alto - 99.).max(1.);
             egui::ScrollArea::vertical()
                 .id_salt("menu")
@@ -125,6 +127,7 @@ pub fn mostrar(
                             "Principal",
                             &[
                                 (Vista::Inicio, Icono::Resumen, "Inicio"),
+                                (Vista::Optimizar, Icono::Brillo, "Optimizar"),
                                 (Vista::Dashboard, Icono::Procesos, "Rendimiento"),
                             ],
                         ),
@@ -134,6 +137,7 @@ pub fn mostrar(
                                 (Vista::Hardware, Icono::Hardware, "Hardware"),
                                 (Vista::Procesos, Icono::Lista, "Procesos"),
                                 (Vista::Espacio, Icono::Disco, "Almacenamiento"),
+                                (Vista::Internet, Icono::Red, "Internet"),
                             ],
                         ),
                         (
@@ -167,6 +171,8 @@ pub fn mostrar(
                                 Vista::Espacio => "Alt+5",
                                 Vista::Utilidades => "Alt+6",
                                 Vista::Centro => "Alt+7",
+                                Vista::Optimizar => "Alt+8",
+                                Vista::Internet => "Alt+9",
                             };
                             if boton_navegacion(ui, icono, titulo, vista_actual == vista, atajo) {
                                 nueva_vista = Some(vista);
@@ -259,6 +265,34 @@ pub fn mostrar(
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             match vista_actual {
+                                Vista::Optimizar => {
+                                    nueva_vista = nueva_vista
+                                        .or_else(|| optimizacion::mostrar(ui, centro, sistema));
+                                }
+                                Vista::Internet => {
+                                    mostrar_cabecera(
+                                        ui,
+                                        "Internet",
+                                        "Diagnóstico de conexión y uso de la red",
+                                        None,
+                                    );
+                                    ui.add_space(12.);
+                                    tarjeta(ui, |ui| {
+                                        inicio::contenido_herramienta(
+                                            ui,
+                                            centro,
+                                            sistema,
+                                            estadisticas_red,
+                                            historial_cpu,
+                                            historial_memoria,
+                                            filtro_procesos,
+                                            2,
+                                            &mut nueva_vista,
+                                        )
+                                    });
+                                    ui.add_space(12.);
+                                    mostrar_tarjeta_red(ui, estadisticas_red, centro);
+                                }
                                 Vista::Espacio => {
                                     utilidades::espacio(ui, &mut centro.utilidades, discos)
                                 }
@@ -339,6 +373,7 @@ pub fn mostrar(
 }
 
 mod inicio;
+mod optimizacion;
 mod utilidades;
 use inicio::{inicio, titular};
 fn boton_navegacion(
@@ -812,6 +847,8 @@ fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Op
     let (icono, color) = match titulo {
         "Almacenamiento" => (Icono::Disco, color_ambar()),
         "Herramientas" => (Icono::Caja, color_rosa()),
+        "Internet" => (Icono::Red, color_memoria()),
+        "Optimizar equipo" => (Icono::Brillo, color_violeta()),
         "Hardware" => (Icono::Hardware, color_memoria()),
         "Aplicaciones y procesos" => (Icono::Lista, super::estilos::color_coral()),
         "Preferencias y actividad" => (Icono::Brillo, super::estilos::color_violeta()),
@@ -1011,6 +1048,23 @@ fn mostrar_hardware(
     } else {
         &sistema.marca
     };
+    if !centro.firmware.is_empty() {
+        detalle_plegable(
+            ui,
+            "Placa, BIOS y módulos de memoria · SMBIOS",
+            "firmware",
+            |ui| {
+                egui::Grid::new("modulos").striped(true).show(ui, |ui| {
+                    for (titulo, dato) in &centro.firmware {
+                        ui.strong(titulo);
+                        ui.label(dato);
+                        ui.end_row();
+                    }
+                });
+            },
+        );
+        ui.add_space(10.);
+    }
     let nucleos_logicos = sistema.nucleos.len();
     static FISICOS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let nucleos_fisicos = FISICOS.get_or_init(|| {
@@ -1249,6 +1303,7 @@ fn tarjeta_detalle(
     color: egui::Color32,
 ) {
     tarjeta(ui, |ui| {
+        ui.set_min_height(108.);
         let icono = match categoria {
             "PROCESADOR" | "MAYOR USO DE CPU" | "CPU" => Icono::Cpu,
             "MEMORIA RAM" | "MAYOR USO DE RAM" | "RAM" => Icono::Memoria,
@@ -1264,10 +1319,14 @@ fn tarjeta_detalle(
                 .show(ui, |ui| mostrar_icono(ui, icono, 19., color));
             ui.label(titular(categoria, 12.).color(color));
         });
-        ui.label(
-            titular(valor, if valor.chars().count() < 16 { 25. } else { 18. })
-                .color(super::estilos::color_texto()),
-        );
+        ui.add(
+            egui::Label::new(
+                titular(valor, if valor.chars().count() < 16 { 23. } else { 17. })
+                    .color(super::estilos::color_texto()),
+            )
+            .truncate(),
+        )
+        .on_hover_text(valor);
         ui.add_space(3.0);
         ui.label(
             egui::RichText::new(detalle)
@@ -1328,6 +1387,48 @@ fn mostrar_pantalla_procesos(
             super::estilos::color_coral(),
         );
     });
+    ui.add_space(10.);
+    detalle_plegable(
+        ui,
+        "Aplicaciones agrupadas · CPU, memoria y E/S",
+        "por_ejecutable",
+        |ui| {
+            use std::collections::BTreeMap;
+            let mut grupos = BTreeMap::new();
+            for p in sistema.procesos.values().filter(|p| p.pid.as_u32() > 4) {
+                let grupo = grupos
+                    .entry(p.nombre.to_string_lossy().to_lowercase())
+                    .or_insert((0, 0f32, 0u64, 0u64, 0u64));
+                grupo.0 += 1;
+                grupo.1 += p.cpu;
+                grupo.2 += p.bytes;
+                grupo.3 += p.lectura;
+                grupo.4 += p.escritura;
+            }
+            ui.weak("Por nombre de ejecutable · E/S del último intervalo, incluida la que no corresponde a disco. La primera lectura puede ser acumulada.");
+            egui::ScrollArea::vertical()
+                .id_salt("grupos")
+                .max_height(260.)
+                .show(ui, |ui| {
+                    for (nombre, (n, cpu, ram, lectura, escritura)) in grupos {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(format!("{nombre}  ×{n}")).clicked() {
+                                *filtro = nombre;
+                                centro.pagina = 0;
+                                centro.solo_red = false;
+                            }
+                            ui.label(format!(
+                                "CPU {:.1}%   ·   RAM {}   ·   Lectura {}   ·   Escritura {}",
+                                cpu / sistema.nucleos.len().max(1) as f32,
+                                formatear_bytes(ram),
+                                formatear_bytes(lectura),
+                                formatear_bytes(escritura)
+                            ));
+                        });
+                    }
+                });
+        },
+    );
     ui.add_space(10.);
     let tabla = &mut centro.tabla;
     if tabla.muestra != Some(sistema.instante) {
@@ -2226,6 +2327,11 @@ fn diagnostico(
             }
         });
         ui.label(c.perfil.descripcion());
+        if ui.button("Preparar recomendaciones del perfil").clicked() {
+            c.plan = Some(c.perfil.acciones());
+            c.asistente.empezar();
+            c.mensaje = "Plan actualizado. Abre Optimizar para revisarlo.".into();
+        }
     });
     ui.add_space(10.);
     tarjeta(ui, |ui| {

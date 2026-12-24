@@ -30,6 +30,16 @@ impl Perfil {
             .unwrap_or_default()
     }
 
+    // CPU, RAM, red, disco, energía, inicio, sensores. Ningún ajuste se aplica al elegir el perfil.
+    pub fn acciones(self) -> [bool; 7] {
+        match self {
+            Self::Juegos => [true, true, true, false, true, false, true],
+            Self::Trabajo => [true, true, false, true, false, true, false],
+            Self::AhorroBateria => [true, false, false, false, true, true, true],
+            Self::Equilibrado => [true, true, true, true, false, true, false],
+            Self::Personalizado => [false; 7],
+        }
+    }
     pub fn indice(self) -> u8 {
         Self::TODOS
             .iter()
@@ -53,10 +63,10 @@ impl Perfil {
                 "Monitorización normal cada segundo (o cada 3 s si activas Ahorro), animaciones activas y recomendaciones generales. No cambia nada en Windows."
             }
             Self::Juegos => {
-                "Mantiene el muestreo cada segundo y las animaciones activas para sesiones de juego. No cambia prioridades, servicios ni el plan de energía."
+                "Prioriza red, carga, energía y sensores en Optimizar. Pausa la animación para reservar recursos. No cambia prioridades, servicios ni el plan de energía."
             }
             Self::Trabajo => {
-                "Mantiene el muestreo cada segundo y las animaciones activas para jornadas de trabajo. No modifica otras aplicaciones ni servicios."
+                "Prioriza memoria, CPU, espacio e inicio. Evita sugerir ajustes de red o energía durante el trabajo. No modifica otras aplicaciones ni servicios."
             }
             Self::AhorroBateria => {
                 "Fuerza el muestreo cada 3 segundos y pausa la animación de Inicio para consumir menos batería. No cambia el plan de energía."
@@ -82,7 +92,7 @@ impl Perfil {
     /// Indica si el perfil pausa la animación decorativa de Inicio.
     pub fn pausa_animacion(self, ahorro_manual: bool) -> bool {
         match self {
-            Self::AhorroBateria => true,
+            Self::AhorroBateria | Self::Juegos => true,
             _ => ahorro_manual,
         }
     }
@@ -112,7 +122,7 @@ mod pruebas {
         assert_eq!(Perfil::Personalizado.intervalo_segundos(true), 3);
         assert_eq!(Perfil::Personalizado.intervalo_segundos(false), 1);
         assert!(Perfil::Juegos.pausa_animacion(true));
-        assert!(!Perfil::Juegos.pausa_animacion(false));
+        assert!(Perfil::Juegos.pausa_animacion(false));
         assert_eq!(Perfil::Juegos.intervalo_segundos(false), 1);
     }
 }

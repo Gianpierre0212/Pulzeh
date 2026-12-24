@@ -30,10 +30,12 @@ pub struct Centro {
     pub orden: usize,
     pub inverso: bool,
     pub gpu: String,
+    pub firmware: Vec<(String, String)>,
     pub mensaje: String,
     pub ahorro: bool,
     pub claro: bool,
     pub reducir_movimiento: bool,
+    pub plan: Option<[bool; 7]>,
     pub perfil: crate::sistema::perfiles::Perfil,
     pub historial: crate::sistema::historial::Historial,
     pub arranque_ms: Option<u64>,
@@ -64,6 +66,12 @@ impl Centro {
                     .unwrap_or(0),
             );
         }
+        if let Some(bits) = std::fs::read_to_string(Self::ruta())
+            .ok()
+            .and_then(|t| t.split_whitespace().nth(5)?.parse::<u8>().ok())
+        {
+            datos.plan = Some(std::array::from_fn(|n| bits & (1 << n) != 0));
+        }
         datos.historial = crate::sistema::historial::Historial::cargar();
         datos
     }
@@ -77,12 +85,17 @@ impl Centro {
         self.mensaje = match std::fs::write(
             Self::ruta(),
             format!(
-                "{} {} {} {} {}",
+                "{} {} {} {} {} {}",
                 self.limite,
                 u8::from(self.ahorro),
                 u8::from(self.claro),
                 u8::from(self.reducir_movimiento),
-                self.perfil.indice()
+                self.perfil.indice(),
+                self.plan
+                    .unwrap_or_else(|| self.perfil.acciones())
+                    .iter()
+                    .enumerate()
+                    .fold(0u8, |v, (i, b)| v | (u8::from(*b) << i))
             ),
         ) {
             Ok(()) => "Preferencias guardadas".into(),
@@ -148,6 +161,8 @@ impl Alerta {
 /// Representa las pantallas principales de PULZEH.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Vista {
+    Optimizar,
+    Internet,
     Inicio,
     Dashboard,
     Hardware,

@@ -111,7 +111,7 @@ fn huella(datos: &[u8]) -> u64 {
     h
 }
 
-fn contenido_igual(a: &Path, b: &Path) -> Option<bool> {
+fn contenido_igual(a: &Path, b: &Path, cancelar: &AtomicBool, inicio: Instant) -> Option<bool> {
     let fa = File::open(a).ok()?;
     let fb = File::open(b).ok()?;
     let mut ra = BufReader::with_capacity(64 * 1024, fa);
@@ -119,6 +119,9 @@ fn contenido_igual(a: &Path, b: &Path) -> Option<bool> {
     let mut ba = [0u8; 64 * 1024];
     let mut bb = [0u8; 64 * 1024];
     loop {
+        if cancelar.load(Ordering::Relaxed) || inicio.elapsed().as_secs() >= MAX_SEGUNDOS {
+            return None;
+        }
         let na = leer_bloque(&mut ra, &mut ba)?;
         let nb = leer_bloque(&mut rb, &mut bb)?;
         if na != nb || ba[..na] != bb[..nb] {
@@ -240,6 +243,10 @@ pub fn buscar(raiz: &Path, cancelar: &AtomicBool) -> Result<InformeDuplicados, S
         // Agrupamos por prefijo y confirmamos cada grupo con comparación completa.
         let mut buckets: HashMap<u64, Vec<Vec<PathBuf>>> = HashMap::new();
         for (ruta, _) in &unicos {
+            if cancelar.load(Ordering::Relaxed) || inicio.elapsed().as_secs() >= MAX_SEGUNDOS {
+                informe.parcial = true;
+                break;
+            }
             let Some(datos) = prefijo(ruta, bytes) else {
                 informe.omitidos += 1;
                 continue;
@@ -253,7 +260,10 @@ pub fn buscar(raiz: &Path, cancelar: &AtomicBool) -> Result<InformeDuplicados, S
                     break;
                 }
                 presupuesto = presupuesto.saturating_sub(bytes);
-                if contenido_igual(&grupo[0], ruta).unwrap_or(false) {
+                if contenido_igual(&grupo[0], ruta, cancelar, inicio).unwrap_or_else(|| {
+                    informe.parcial = true;
+                    false
+                }) {
                     grupo.push(ruta.clone());
                     colocado = true;
                     break;

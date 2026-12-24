@@ -223,7 +223,7 @@ fn portada(
             if n == 5 {
                 "Volver a medir"
             } else {
-                "Iniciar revisión"
+                "Optimizar equipo"
             },
         ) {
             a.empezar();
@@ -352,7 +352,14 @@ pub(super) fn inicio(
     discos: &sysinfo::Disks,
 ) -> Option<Vista> {
     let mut destino = None;
+    let previo = c.asistente.actual.map(|v| v.cantidad);
     portada(ui, c, cpu, ram, discos);
+    if previo != Some(0)
+        && c.asistente.actual.is_some_and(|r| r.cantidad == 0)
+        && c.asistente.herramienta.is_none()
+    {
+        return Some(Vista::Optimizar);
+    }
     ui.add_space(8.);
     ui.horizontal(|ui| {
         ui.label(titular("Herramientas", 20.));
@@ -495,6 +502,9 @@ pub(super) fn inicio(
         }
     }
     let tema = a.herramienta?;
+    if tema == 3 && a.temporales.is_none() && a.escaneo.is_none() && a.tareas.borrando.is_none() {
+        a.analizar();
+    }
     let (titulo, icono, color) = herramientas
         .iter()
         .find(|v| v.0 == tema)
@@ -546,7 +556,7 @@ pub(super) fn inicio(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn contenido_herramienta(
+pub(super) fn contenido_herramienta(
     ui: &mut Ui,
     c: &mut Centro,
     s: &crate::sistema::muestreo::Lectura,
@@ -1809,6 +1819,8 @@ mod pruebas {
                     bytes,
                     padre: None,
                     duracion: 60,
+                    lectura: 0,
+                    escritura: 0,
                 },
             );
         }

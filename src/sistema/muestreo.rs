@@ -11,6 +11,8 @@ pub struct Proceso {
     pub bytes: u64,
     pub padre: Option<Pid>,
     pub duracion: u64,
+    pub lectura: u64,
+    pub escritura: u64,
 }
 pub struct Nucleo {
     pub uso: f32,
@@ -47,6 +49,8 @@ impl Lectura {
                             bytes: p.memory(),
                             padre: p.parent(),
                             duracion: p.run_time(),
+                            lectura: p.disk_usage().read_bytes,
+                            escritura: p.disk_usage().written_bytes,
                         },
                     )
                 })
@@ -115,7 +119,8 @@ impl Monitor {
                         true,
                         sysinfo::ProcessRefreshKind::nothing()
                             .with_cpu()
-                            .with_memory(),
+                            .with_memory()
+                            .with_disk_usage(),
                     );
                 } else if con_procesos {
                     // Suelta los identificadores de Windows y la tabla al salir de las vistas que la usan.

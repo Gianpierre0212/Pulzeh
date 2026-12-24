@@ -5,7 +5,10 @@ use sysinfo::{Disks, Networks, System};
 use crate::sistema::muestreo::{Lectura, Monitor, Pedido};
 use crate::{interfaz, modelos, sistema};
 
-type Inventario = (Option<String>, Vec<sistema::hardware::DiscoFisico>);
+type Inventario = (
+    Option<(String, Vec<(String, String)>)>,
+    Vec<sistema::hardware::DiscoFisico>,
+);
 
 pub struct AplicacionPulzeh {
     logo_pulzeh: egui::TextureHandle,
@@ -164,7 +167,12 @@ impl eframe::App for AplicacionPulzeh {
             tareas.consulta = true;
             self.inventario = Some(sistema::trabajos::ejecutar(move || {
                 (
-                    graficos.then(sistema::hardware::resumen_graficos),
+                    graficos.then(|| {
+                        (
+                            sistema::hardware::resumen_graficos(),
+                            sistema::firmware::leer(),
+                        )
+                    }),
                     sistema::hardware::discos_fisicos(),
                 )
             }));
@@ -179,7 +187,8 @@ impl eframe::App for AplicacionPulzeh {
             tareas.hora = Some(Instant::now());
             let (graficos, discos) = datos.unwrap_or_default();
             if let Some(g) = graficos {
-                self.centro.gpu = g;
+                self.centro.gpu = g.0;
+                self.centro.firmware = g.1;
             }
             tareas.sensores = sistema::sensores::leer(&discos);
             self.discos_fisicos = discos;
@@ -297,7 +306,9 @@ impl eframe::App for AplicacionPulzeh {
                         || self.centro.asistente.refrescar.is_some(),
                     tcp: matches!(
                         self.vista_actual,
-                        modelos::Vista::Procesos | modelos::Vista::Dashboard
+                        modelos::Vista::Procesos
+                            | modelos::Vista::Dashboard
+                            | modelos::Vista::Internet
                     ),
                 })
                 .is_ok()
@@ -364,6 +375,9 @@ impl eframe::App for AplicacionPulzeh {
             &mut self.filtro_procesos,
             &mut self.centro,
         ) {
+            if nueva_vista == modelos::Vista::Optimizar && self.centro.asistente.actual.is_none() {
+                self.centro.asistente.empezar();
+            }
             if nueva_vista != self.vista_actual {
                 self.centro.utilidades = Default::default();
                 self.actualizar_disco |= nueva_vista == modelos::Vista::Espacio;

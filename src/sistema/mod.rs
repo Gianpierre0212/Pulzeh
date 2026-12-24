@@ -10,6 +10,7 @@ pub mod asistente;
 
 pub mod energia;
 
+pub mod firmware;
 pub mod hardware;
 
 pub mod historial;

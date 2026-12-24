@@ -28,6 +28,7 @@ pub struct Utilidades {
     pub inicio: Option<Vec<super::inicio::AppInicio>>,
     inicio_rx: Option<std::sync::mpsc::Receiver<Vec<super::inicio::AppInicio>>>,
     pub pareja: Option<(PathBuf, PathBuf, u64)>,
+    pub inicio_borrado: Option<Instant>,
     pub eliminando: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     pub dup_carpeta: usize,
     pub duplicados: Option<super::duplicados::InformeDuplicados>,
@@ -137,6 +138,48 @@ impl Utilidades {
             Err(e) => self.mensaje = e.to_string(),
         }
     }
+    // Conserva solo el canal de la acción confirmada al salir de Almacenamiento.
+    pub fn salir_vista(&mut self) {
+        let eliminando = self.eliminando.take();
+        let inicio_borrado = self.inicio_borrado.take();
+        *self = Self::default();
+        self.eliminando = eliminando;
+        self.inicio_borrado = inicio_borrado;
+    }
+
+    pub fn resultado_copia(&mut self, historial: &mut super::historial::Historial) -> bool {
+        let Some(rx) = &self.eliminando else {
+            return false;
+        };
+        let resultado = rx.try_recv();
+        if matches!(resultado, Err(std::sync::mpsc::TryRecvError::Empty)) {
+            return false;
+        }
+        let exito = matches!(resultado, Ok(Ok(())));
+        self.dup_mensaje = match resultado {
+            Ok(Ok(())) => "Copia eliminada. Vuelve a analizar para actualizar la lista.".into(),
+            Ok(Err(e)) => e,
+            Err(_) => "Operación interrumpida".into(),
+        };
+        historial.registrar(
+            "Eliminar copia duplicada",
+            if exito {
+                "Copia eliminada y original conservado"
+            } else {
+                "Eliminación sin confirmar"
+            },
+            "",
+            "",
+            self.inicio_borrado
+                .take()
+                .map_or(0, |t| t.elapsed().as_millis() as u64),
+            false,
+        );
+        self.eliminando = None;
+        self.duplicados = None;
+        exito
+    }
+
     pub fn recibir(&mut self) {
         if self.tarea.as_ref().is_some_and(|t| t.is_finished())
             && let Some(t) = self.tarea.take()
@@ -145,22 +188,6 @@ impl Utilidades {
                 Ok(Ok(i)) => self.informe = Some(i),
                 Ok(Err(e)) => self.mensaje = e,
                 Err(_) => self.mensaje = "Análisis interrumpido".into(),
-            }
-        }
-        if let Some(rx) = &self.eliminando {
-            match rx.try_recv() {
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                r => {
-                    self.dup_mensaje = match r {
-                        Ok(Ok(())) => {
-                            "Copia eliminada. Vuelve a analizar para actualizar la lista.".into()
-                        }
-                        Ok(Err(e)) => e,
-                        _ => "Operación interrumpida".into(),
-                    };
-                    self.eliminando = None;
-                    self.duplicados = None;
-                }
             }
         }
         if let Some(rx) = &self.dup_rx {
@@ -293,6 +320,26 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    #[test]
+    fn copia_al_cambiar_de_vista() {
+        let mut u = Utilidades::default();
+        let mut h = crate::sistema::historial::Historial::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        u.eliminando = Some(rx);
+        u.salir_vista();
+        assert!(!u.resultado_copia(&mut h));
+        assert!(h.entradas.is_empty());
+        tx.send(Ok(())).unwrap();
+        assert!(u.resultado_copia(&mut h));
+        assert!(!u.resultado_copia(&mut h));
+        assert_eq!(h.entradas.len(), 1);
+        let (tx, rx) = std::sync::mpsc::channel();
+        u.eliminando = Some(rx);
+        tx.send(Err("ruta privada".into())).unwrap();
+        assert!(!u.resultado_copia(&mut h));
+        assert_eq!(h.entradas.len(), 2);
+        assert!(!h.entradas[0].resultado.contains("privada"));
+    }
     #[test]
     fn limita_y_ordena() {
         let raiz = std::env::temp_dir().join(format!("pulzeh-espacio-{}", std::process::id()));

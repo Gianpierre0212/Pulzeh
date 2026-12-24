@@ -196,6 +196,10 @@ impl eframe::App for AplicacionPulzeh {
             self.ultima_actualizacion_energia = Instant::now();
         }
         let intervalo = self.centro.perfil.intervalo_segundos(self.centro.ahorro);
+        self.actualizar_disco |= self
+            .centro
+            .utilidades
+            .resultado_copia(&mut self.centro.historial);
         self.centro.asistente.recibir();
         let termico = self.vista_actual == modelos::Vista::Hardware
             || (self.vista_actual == modelos::Vista::Inicio
@@ -427,7 +431,7 @@ impl eframe::App for AplicacionPulzeh {
                 self.centro.asistente.empezar();
             }
             if nueva_vista != self.vista_actual {
-                self.centro.utilidades = Default::default();
+                self.centro.utilidades.salir_vista();
                 self.actualizar_disco |= nueva_vista == modelos::Vista::Espacio;
             }
             self.vista_actual = nueva_vista;

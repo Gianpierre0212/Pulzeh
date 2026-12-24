@@ -312,6 +312,7 @@ fn duplicados_card(ui: &mut Ui, u: &mut Utilidades) {
                 {
                     let raiz = std::path::PathBuf::from(perfil)
                         .join(crate::sistema::utilidades::CARPETAS[u.dup_carpeta].1);
+                    u.inicio_borrado = Some(std::time::Instant::now());
                     u.eliminando = Some(crate::sistema::trabajos::ejecutar(move || {
                         crate::sistema::duplicados::quitar(&raiz, &original, &copia, bytes)
                     }));

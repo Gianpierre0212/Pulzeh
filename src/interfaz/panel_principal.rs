@@ -263,6 +263,7 @@ pub fn mostrar(
                                     &mut centro.utilidades,
                                     &centro.ultima,
                                     centro.bateria.as_ref(),
+                                    &mut centro.historial,
                                 ),
                                 Vista::Inicio => {
                                     nueva_vista = nueva_vista.or_else(|| {
@@ -789,7 +790,7 @@ fn mostrar_cabecera_dashboard(
     estado: &str,
     centro: &crate::modelos::Centro,
 ) {
-    let ritmo = if centro.ahorro { "3 s" } else { "1 s" };
+    let ritmo = format!("{} s", centro.perfil.intervalo_segundos(centro.ahorro));
     let gpu = centro
         .motor
         .map_or("GPU sin lectura".into(), |v| format!("GPU {v:.1}%"));
@@ -1425,6 +1426,7 @@ fn mostrar_pantalla_procesos(
 
     if let Some(activa) = &centro.prioridad {
         let mut restaurada = false;
+        let mut duracion = 0u64;
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(
                 super::estilos::color_acento(),
@@ -1434,7 +1436,9 @@ fn mostrar_pantalla_procesos(
                 ),
             );
             if ui.button("Restaurar prioridad").clicked() {
+                let inicio = std::time::Instant::now();
                 restaurada = activa.restaurar();
+                duracion = inicio.elapsed().as_millis() as u64;
                 centro.ajuste = if restaurada {
                     "Ajuste finalizado"
                 } else {
@@ -1444,11 +1448,20 @@ fn mostrar_pantalla_procesos(
             }
         });
         if restaurada {
+            centro.historial.registrar(
+                "Prioridad restaurada",
+                &format!("PID {}", centro.prioridad.as_ref().map_or(0, |p| p.pid)),
+                "Por debajo de lo normal",
+                "Normal",
+                duracion,
+                false,
+            );
             centro.prioridad = None;
         }
     }
     if let Some(activa) = &centro.eficiencia {
         let mut restaurada = false;
+        let mut duracion = 0u64;
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(
                 super::estilos::color_memoria(),
@@ -1458,7 +1471,9 @@ fn mostrar_pantalla_procesos(
                 ),
             );
             if ui.button("Restaurar modo eficiencia").clicked() {
+                let inicio = std::time::Instant::now();
                 restaurada = activa.restaurar();
+                duracion = inicio.elapsed().as_millis() as u64;
                 centro.ajuste = if restaurada {
                     "Modo eficiencia restaurado"
                 } else {
@@ -1468,6 +1483,14 @@ fn mostrar_pantalla_procesos(
             }
         });
         if restaurada {
+            centro.historial.registrar(
+                "Modo eficiencia restaurado",
+                &format!("PID {}", centro.eficiencia.as_ref().map_or(0, |p| p.pid)),
+                "EcoQoS activo",
+                "Estado anterior",
+                duracion,
+                false,
+            );
             centro.eficiencia = None;
         }
     }
@@ -1498,13 +1521,14 @@ fn mostrar_pantalla_procesos(
                     p.duracion / 60,
                     p.padre.map_or_else(|| "—".into(), |v| v.to_string())
                 ));
-                // La ruta se consulta una sola vez al abrir el detalle, no en cada muestra.
+                // El detalle se consulta una sola vez al abrir la ficha, no en cada muestra.
                 if !matches!(
-                    &centro.ruta_seleccionada,
+                    &centro.detalle_seleccionado,
                     Some((cpid, cinicio, _)) if *cpid == pid && *cinicio == inicio
                 ) {
-                    centro.ruta_seleccionada =
-                        Some((pid, inicio, crate::sistema::procesos::ruta_ejecutable(pid)));
+                    let d = crate::sistema::procesos::detalle(pid);
+                    centro.ruta_seleccionada = Some((pid, inicio, d.ruta.clone()));
+                    centro.detalle_seleccionado = Some((pid, inicio, d));
                 }
                 match &centro.ruta_seleccionada {
                     Some((_, _, Some(ruta))) => {
@@ -1522,6 +1546,30 @@ fn mostrar_pantalla_procesos(
                         );
                     }
                 }
+                if let Some((_, _, d)) = &centro.detalle_seleccionado {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.weak(format!(
+                            "Firma: {} · Prioridad: {} · Hilos: {} · Handles: {}",
+                            d.firma,
+                            d.prioridad,
+                            d.hilos
+                                .map_or_else(|| "No disponible".into(), |v| v.to_string()),
+                            d.handles
+                                .map_or_else(|| "No disponible".into(), |v| v.to_string())
+                        ));
+                    });
+                    ui.label(format!(
+                        "Memoria privada: {} · Memoria de trabajo: {} · Tiempo de CPU: {}",
+                        d.memoria_privada_bytes
+                            .map_or_else(|| "No disponible".into(), formatear_bytes),
+                        d.memoria_trabajo_bytes
+                            .map_or_else(|| "No disponible".into(), formatear_bytes),
+                        d.tiempo_cpu_ms.map_or_else(
+                            || "No disponible".into(),
+                            |ms| format!("{:.1} s", ms as f64 / 1000.)
+                        )
+                    ));
+                }
                 ui.collapsing(
                     format!("Conexiones TCP ({})", tcp.get(&pid).copied().unwrap_or(0)),
                     |ui| {
@@ -1538,12 +1586,21 @@ fn mostrar_pantalla_procesos(
                 if centro.prioridad.is_none() {
                     ui.label("Reducir la prioridad cede CPU a otras tareas y puede ralentizar esta aplicación. Se revierte al salir de PULZEH.");
                     if ui.button("Reducir prioridad de este proceso").clicked() {
+                        let reloj = std::time::Instant::now();
                         match crate::sistema::rendimiento::Prioridad::reducir(
                             pid,
                             inicio,
                             p.nombre.to_string_lossy().into_owned(),
                         ) {
                             Ok(v) => {
+                                centro.historial.registrar(
+                                    "Prioridad reducida",
+                                    &format!("PID {pid} · {}", p.nombre.to_string_lossy()),
+                                    "Normal",
+                                    "Por debajo de lo normal",
+                                    reloj.elapsed().as_millis() as u64,
+                                    true,
+                                );
                                 centro.prioridad = Some(v);
                                 centro.ajuste.clear();
                             }
@@ -1561,12 +1618,21 @@ fn mostrar_pantalla_procesos(
                         .on_disabled_hover_text("Restaura primero la prioridad reducida")
                         .clicked()
                     {
+                        let reloj = std::time::Instant::now();
                         match crate::sistema::rendimiento::Eficiencia::activar(
                             pid,
                             inicio,
                             p.nombre.to_string_lossy().into_owned(),
                         ) {
                             Ok(v) => {
+                                centro.historial.registrar(
+                                    "Modo eficiencia activado",
+                                    &format!("PID {pid} · {}", p.nombre.to_string_lossy()),
+                                    "Desactivado",
+                                    "EcoQoS activo",
+                                    reloj.elapsed().as_millis() as u64,
+                                    true,
+                                );
                                 centro.eficiencia = Some(v);
                                 centro.ajuste.clear();
                             }
@@ -2128,6 +2194,63 @@ fn diagnostico(
             });
         });
     });
+    ui.add_space(10.);
+    tarjeta(ui, |ui| {
+        ui.label(titular("Perfil de uso", 17.));
+        ui.horizontal_wrapped(|ui| {
+            for perfil in crate::sistema::perfiles::Perfil::TODOS {
+                ui.selectable_value(&mut c.perfil, perfil, perfil.nombre());
+            }
+        });
+        ui.label(c.perfil.descripcion());
+    });
+    ui.add_space(10.);
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Inicio de PULZEH y evolución de batería", 17.));
+            ui.weak(match c.arranque_ms {
+                Some(ms) => format!("Primer fotograma a los {ms} ms del inicio del proceso"),
+                None => "Tiempo de arranque aún sin medir".into(),
+            });
+        });
+        if let Some(b) = &c.bateria {
+            ui.label(format!("Estado actual: {}", b.resumen()));
+            if c.historial_bateria.len() >= 2 {
+                let min = c.historial_bateria.iter().map(|v| v.0).min().unwrap_or(0);
+                let max = c.historial_bateria.iter().map(|v| v.0).max().unwrap_or(0);
+                ui.weak(format!(
+                    "{} cambios registrados en esta sesión · mínimo {min}% · máximo {max}%",
+                    c.historial_bateria.len()
+                ));
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width().max(120.), 36.),
+                    egui::Sense::hover(),
+                );
+                let n = c.historial_bateria.len();
+                let ancho = rect.width() / n as f32;
+                for (i, (porcentaje, conectado)) in c.historial_bateria.iter().enumerate() {
+                    let alto = rect.height() * (f32::from(*porcentaje) / 100.).clamp(0.02, 1.);
+                    let barra = egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + i as f32 * ancho, rect.bottom() - alto),
+                        egui::pos2(rect.left() + (i as f32 + 0.85) * ancho, rect.bottom()),
+                    );
+                    ui.painter().rect_filled(
+                        barra,
+                        1.,
+                        if *conectado {
+                            super::estilos::color_acento()
+                        } else {
+                            super::estilos::color_memoria()
+                        },
+                    );
+                }
+            } else {
+                ui.weak("La serie de batería se llena con el uso; se muestran cambios reales.");
+            }
+        } else {
+            ui.weak("Equipo de escritorio: no se consulta batería.");
+        }
+    });
     ui.add_space(12.);
     ui.columns(2, |cols| {
         for (col, datos, nombre, color) in [
@@ -2263,6 +2386,80 @@ fn diagnostico(
             for aviso in &c.avisos {
                 ui.label(aviso);
             }
+        }
+    });
+    ui.add_space(15.);
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Seguridad del equipo (solo lectura)", 19.));
+            ui.weak("PULZEH no desactiva Defender, firewall, UAC ni servicios");
+        });
+        ui.add_enabled_ui(c.asistente.tareas.seguridad_rx.is_none(), |ui| {
+            if ui.button("Consultar protecciones").clicked() {
+                c.asistente.tareas.cargar_seguridad();
+            }
+        });
+        if c.asistente.tareas.seguridad_rx.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Leyendo estado de servicios y registro…");
+            });
+        }
+        for estado in &c.asistente.tareas.estados_seguridad {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(estado.etiqueta);
+                ui.label(&estado.estado);
+                ui.weak(format!("· {}", estado.origen));
+            });
+        }
+    });
+    ui.add_space(15.);
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Historial de acciones", 19.));
+            ui.weak("Se guarda en %LOCALAPPDATA%\\Pulzeh-historial.tsv · máximo 100 entradas");
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Exportar CSV").clicked() {
+                c.mensaje = match c.historial.exportar(false) {
+                    Ok(ruta) => format!("Historial CSV exportado en {}", ruta.display()),
+                    Err(e) => format!("No se pudo exportar: {e}"),
+                };
+            }
+            if ui.button("Exportar JSON").clicked() {
+                c.mensaje = match c.historial.exportar(true) {
+                    Ok(ruta) => format!("Historial JSON exportado en {}", ruta.display()),
+                    Err(e) => format!("No se pudo exportar: {e}"),
+                };
+            }
+            if ui.button("Vaciar historial").clicked() {
+                c.historial.limpiar();
+                c.mensaje = "Historial vaciado".into();
+            }
+            ui.label(&c.mensaje);
+        });
+        if c.historial.entradas.is_empty() {
+            estado_vacio(ui, "Sin acciones registradas en esta instalación.");
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("historial_acciones")
+                .max_height(240.)
+                .show(ui, |ui| {
+                    for e in &c.historial.entradas {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.strong(&e.accion);
+                            ui.weak(&e.fecha_utc);
+                            if e.reversible {
+                                ui.colored_label(super::estilos::color_memoria(), "Reversible");
+                            }
+                            ui.label(&e.resultado);
+                        });
+                        if !e.antes.is_empty() || !e.despues.is_empty() {
+                            ui.weak(format!("Antes: {} · Después: {}", e.antes, e.despues));
+                        }
+                        ui.add_space(3.);
+                    }
+                });
         }
     });
 }

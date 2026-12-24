@@ -73,6 +73,7 @@ fn portada(
     // El reloj visual es independiente de la frecuencia de muestreo.
     let animar = !c.reducir_movimiento
         && !c.ahorro
+        && !c.perfil.pausa_animacion(c.ahorro)
         && a.herramienta.is_none()
         && ui.is_rect_visible(area)
         && ui.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false));
@@ -808,7 +809,87 @@ fn contenido_herramienta(
             } else if !a.tareas.diagnostico.is_empty() {
                 ui.colored_label(color_acento(), &a.tareas.diagnostico);
             }
-
+            ui.separator();
+            ui.label(titular("IP, puerta de enlace y DNS", 16.));
+            ui.add_enabled_ui(a.tareas.adaptadores_rx.is_none(), |ui| {
+                if ui.button("Leer adaptadores con Windows").clicked() {
+                    a.tareas.cargar_detalle_red();
+                }
+            });
+            if a.tareas.adaptadores_rx.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Consultando GetAdaptersAddresses…");
+                });
+            } else if !a.tareas.adaptadores.is_empty() {
+                for adaptador in &a.tareas.adaptadores {
+                    egui::Frame::new()
+                        .fill(color_barra_lateral())
+                        .corner_radius(9)
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.strong(format!(
+                                "{} · {} · {}",
+                                adaptador.nombre, adaptador.tipo, adaptador.estado
+                            ));
+                            ui.weak(&adaptador.descripcion);
+                            let ipv4 = if adaptador.ipv4.is_empty() {
+                                "sin IPv4".into()
+                            } else {
+                                adaptador.ipv4.join(", ")
+                            };
+                            let ipv6 = if adaptador.ipv6.is_empty() {
+                                "sin IPv6".into()
+                            } else {
+                                adaptador.ipv6.join(", ")
+                            };
+                            ui.label(format!("IPv4: {ipv4} · IPv6: {ipv6}"));
+                            ui.label(format!(
+                                "Puerta de enlace: {} · DNS: {}",
+                                if adaptador.puertas_enlace.is_empty() {
+                                    "no disponible".into()
+                                } else {
+                                    adaptador.puertas_enlace.join(", ")
+                                },
+                                if adaptador.dns.is_empty() {
+                                    "no disponible".into()
+                                } else {
+                                    adaptador.dns.join(", ")
+                                }
+                            ));
+                            ui.weak(format!(
+                                "Enlace negociado {} · MTU {} · MAC {}",
+                                super::formatear_bits_por_segundo(adaptador.velocidad_bps),
+                                adaptador.mtu,
+                                if adaptador.mac.is_empty() {
+                                    "no disponible"
+                                } else {
+                                    &adaptador.mac
+                                }
+                            ));
+                        });
+                    ui.add_space(4.);
+                }
+            }
+            ui.separator();
+            ui.label(titular("Prueba de velocidad y latencia", 16.));
+            ui.colored_label(
+                color_secundario(),
+                "Al pulsar se descargan 5 MB y se suben 1 MB a speed.cloudflare.com (servicio externo). Es la única prueba que envía datos fuera del equipo.",
+            );
+            ui.add_enabled_ui(a.tareas.velocidad.is_none(), |ui| {
+                if ui.button("Iniciar prueba de velocidad").clicked() {
+                    a.tareas.probar_velocidad();
+                }
+            });
+            if a.tareas.velocidad.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Midiendo descarga y subida reales…");
+                });
+            } else if !a.tareas.resultado_velocidad.detalle.is_empty() {
+                ui.label(a.tareas.resultado_velocidad.resumen());
+            }
             ui.collapsing("Más opciones de Windows", |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Ver conexiones").clicked() {
@@ -1566,23 +1647,76 @@ fn interpretar(
         (
             2,
             &[
-                "wifi", "internet", "conex", "ping", "dns", "latenc", "red", "lag", "descarg",
-                "subida", "ethernet",
+                "wifi",
+                "internet",
+                "conex",
+                "ping",
+                "dns",
+                "latenc",
+                "red",
+                "lag",
+                "descarg",
+                "subida",
+                "ethernet",
+                "jitter",
+                "perdida",
+                "paquete",
+                "velocidad",
             ],
         ),
-        (1, &["memoria", "ram", "paginacion"]),
+        (1, &["memoria", "ram", "paginacion", "swap", "virtual"]),
         (
             3,
             &[
                 "disco", "almacen", "basura", "temporal", "archivo", "espacio", "cache", "limpi",
+                "duplicad", "inicio", "arranque", "startup", "grande",
             ],
         ),
-        (4, &["bater", "energi", "ahorro", "autonomia", "cargador"]),
+        (
+            4,
+            &[
+                "bater",
+                "energi",
+                "ahorro",
+                "autonomia",
+                "cargador",
+                "plan",
+                "perfil",
+            ],
+        ),
         (
             0,
             &[
-                "proces", "cpu", "juego", "fps", "rendim", "lent", "veloc", "traba", "congela",
+                "proces",
+                "cpu",
+                "juego",
+                "fps",
+                "rendim",
+                "lent",
+                "veloc",
+                "traba",
+                "congela",
                 "optimi",
+                "prioridad",
+                "eficiencia",
+                "ecoqos",
+            ],
+        ),
+        (
+            5,
+            &[
+                "seguridad",
+                "defender",
+                "firewall",
+                "antivirus",
+                "uac",
+                "proteccion",
+                "virus",
+                "actualiz",
+                "resumen",
+                "estado",
+                "hola",
+                "gracias",
             ],
         ),
     ] {
@@ -1638,6 +1772,9 @@ fn interpretar(
                 "Comprueba qué aplicaciones ocupan más memoria antes de decidir si necesitas liberar RAM."
             }
             0 => "Revisa el proceso que más CPU utiliza mientras ocurre la lentitud.",
+            5 => {
+                "Usa Herramientas para duplicados y aplicaciones de inicio; en Preferencias puedes consultar el estado de seguridad de solo lectura y exportar el historial."
+            }
             _ => "",
         };
         if !pauta.is_empty() {

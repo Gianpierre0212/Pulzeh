@@ -108,6 +108,9 @@ impl eframe::App for AplicacionPulzeh {
     }
 
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
+        if self.centro.arranque_ms.is_none() {
+            self.centro.arranque_ms = sistema::procesos::tiempo_desde_arranque_ms();
+        }
         if self.vista_actual == modelos::Vista::Hardware && self.inventario.is_none() {
             // Inventario estático (registro de Windows e IOCTL), una sola vez y
             // fuera del hilo gráfico. No lanza PowerShell ni consulta WMI.
@@ -140,9 +143,23 @@ impl eframe::App for AplicacionPulzeh {
             && self.ultima_actualizacion_energia.elapsed().as_secs() >= 5
         {
             self.centro.bateria = sistema::energia::bateria();
+            if let Some(b) = &self.centro.bateria
+                && let Some(porcentaje) = b.porcentaje
+            {
+                let serie = &mut self.centro.historial_bateria;
+                if serie
+                    .back()
+                    .is_none_or(|(p, c)| *p != porcentaje || *c != b.conectado)
+                {
+                    serie.push_back((porcentaje, b.conectado));
+                }
+                while serie.len() > 240 {
+                    serie.pop_front();
+                }
+            }
             self.ultima_actualizacion_energia = Instant::now();
         }
-        let intervalo = if self.centro.ahorro { 3 } else { 1 };
+        let intervalo = self.centro.perfil.intervalo_segundos(self.centro.ahorro);
         self.centro.asistente.recibir();
         let termico = self.vista_actual == modelos::Vista::Hardware
             || (self.vista_actual == modelos::Vista::Inicio
@@ -303,6 +320,10 @@ impl eframe::App for AplicacionPulzeh {
             interfaz::componentes::estado_recurso(porcentaje_memoria, self.centro.limite);
         let estado_general = interfaz::componentes::estado_general(estado_cpu, estado_memoria);
 
+        let prev_limpio = self.centro.asistente.tareas.informe.clone();
+        let prev_diag = self.centro.asistente.tareas.diagnostico.clone();
+        let prev_impulso = self.centro.asistente.tareas.resultado_impulso.clone();
+        let prev_velocidad = self.centro.asistente.tareas.resultado_velocidad.clone();
         if let Some(nueva_vista) = interfaz::panel_principal::mostrar(
             contexto,
             &self.logo_pulzeh,
@@ -337,6 +358,65 @@ impl eframe::App for AplicacionPulzeh {
             }
             self.vista_actual = nueva_vista;
             contexto.request_repaint();
+        }
+        let tareas = &self.centro.asistente.tareas;
+        let informe = (!tareas.informe.is_empty() && tareas.informe != prev_limpio)
+            .then(|| tareas.informe.clone());
+        let diagnostico = (!tareas.diagnostico.is_empty() && tareas.diagnostico != prev_diag)
+            .then(|| tareas.diagnostico.clone());
+        let impulso = (!tareas.resultado_impulso.is_empty()
+            && tareas.resultado_impulso != prev_impulso)
+            .then(|| tareas.resultado_impulso.clone());
+        let velocidad = (tareas.resultado_velocidad != prev_velocidad
+            && !tareas.resultado_velocidad.detalle.is_empty())
+        .then(|| tareas.resultado_velocidad.resumen());
+        let duracion_limpio = tareas.duracion_limpieza_ms;
+        let duracion_diag = tareas.duracion_red_ms;
+        let duracion_impulso = tareas.duracion_impulso_ms;
+        let duracion_velocidad = tareas.resultado_velocidad.duracion_ms;
+        if let Some(resultado) = informe {
+            self.centro.historial.registrar(
+                "Limpieza de cachés y temporales",
+                &resultado,
+                "",
+                "",
+                duracion_limpio,
+                false,
+            );
+        }
+        if let Some(resultado) = diagnostico {
+            self.centro.historial.registrar(
+                if resultado.contains("vaciada") {
+                    "Vaciar caché DNS y verificar"
+                } else {
+                    "Diagnóstico de red"
+                },
+                &resultado,
+                "",
+                "",
+                duracion_diag,
+                false,
+            );
+        }
+        if let Some(resultado) = impulso {
+            self.centro.historial.registrar(
+                "Impulso de memoria de procesos",
+                &resultado,
+                "",
+                "",
+                duracion_impulso,
+                false,
+            );
+        }
+        if let Some(resultado) = velocidad {
+            self.centro.historial.registrar(
+                "Prueba de velocidad de red",
+                &resultado,
+                "",
+                "",
+                duracion_velocidad,
+                false,
+            );
         }
 
         if self.centro.claro != interfaz::estilos::es_claro() {

@@ -125,36 +125,26 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
                 formatear_bytes(i.bytes_totales)
             ));
             if i.bytes_totales > 0 {
-                let ancho = ui.available_width().max(1.);
-                for (nombre, bytes) in crate::sistema::utilidades::TIPOS_ARCHIVO
-                    .iter()
-                    .zip(i.por_tipo)
-                    .filter(|(_, bytes)| *bytes > 0)
-                {
-                    let proporcion = bytes as f32 / i.bytes_totales as f32;
+                treemap(ui, &i.por_tipo, i.bytes_totales);
+            }
+            if !i.carpetas.is_empty() {
+                ui.add_space(8.);
+                ui.label(titular("Carpetas con más peso", 16.));
+                for (nombre, bytes) in &i.carpetas {
+                    let proporcion = *bytes as f32 / i.bytes_totales.max(1) as f32;
                     ui.horizontal(|ui| {
-                        ui.add_sized([110., 18.], egui::Label::new(*nombre));
-                        let (rect, _) = ui.allocate_exact_size(
-                            egui::vec2((ancho - 250.).max(60.), 9.),
-                            egui::Sense::hover(),
+                        ui.add_sized([180., 18.], egui::Label::new(nombre.as_str()).truncate())
+                            .on_hover_text(nombre);
+                        ui.add(
+                            egui::ProgressBar::new(proporcion)
+                                .desired_width((ui.available_width() - 150.).max(60.))
+                                .desired_height(8.),
                         );
-                        ui.painter().rect_filled(rect, 4., color_pista());
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                rect.min,
-                                egui::vec2(rect.width() * proporcion, rect.height()),
-                            ),
-                            4.,
-                            color_memoria(),
-                        );
-                        ui.add_sized(
-                            [110., 18.],
-                            egui::Label::new(format!(
-                                "{} · {:.1}%",
-                                formatear_bytes(bytes),
-                                proporcion * 100.
-                            )),
-                        );
+                        ui.label(format!(
+                            "{} · {:.1}%",
+                            formatear_bytes(*bytes),
+                            proporcion * 100.
+                        ));
                     });
                 }
             }
@@ -175,12 +165,220 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
             }
         }
     });
+    ui.add_space(12.);
+    duplicados_card(ui, u);
+}
+
+fn treemap(ui: &mut Ui, por_tipo: &[u64; 8], total: u64) {
+    let tipos: Vec<(String, u64)> = crate::sistema::utilidades::TIPOS_ARCHIVO
+        .iter()
+        .zip(por_tipo.iter().copied())
+        .filter(|(_, bytes)| *bytes > 0)
+        .map(|(nombre, bytes)| ((*nombre).to_owned(), bytes))
+        .collect();
+    if tipos.is_empty() || total == 0 {
+        return;
+    }
+    ui.add_space(8.);
+    ui.label(titular("Mapa de bloques por tipo", 16.));
+    let ancho = ui.available_width().max(120.);
+    let (area, _) = ui.allocate_exact_size(egui::vec2(ancho, 128.), egui::Sense::hover());
+    let colores = [
+        color_acento(),
+        color_violeta(),
+        color_coral(),
+        color_memoria(),
+        color_ambar(),
+        color_rosa(),
+        color_secundario(),
+        color_pista(),
+    ];
+    #[allow(clippy::too_many_arguments)]
+    fn pintar(
+        pintor: &egui::Painter,
+        rect: egui::Rect,
+        datos: &[(String, u64)],
+        total: u64,
+        colores: &[egui::Color32; 8],
+        nivel: usize,
+    ) {
+        if datos.is_empty() || rect.width() < 2. || rect.height() < 2. {
+            return;
+        }
+        if datos.len() == 1 {
+            let color = crate::sistema::utilidades::TIPOS_ARCHIVO
+                .iter()
+                .position(|t| *t == datos[0].0)
+                .map_or(colores[7], |i| colores[i]);
+            pintor.rect_filled(rect.shrink(1.), 4., color.gamma_multiply(0.82));
+            if rect.width() > 58. && rect.height() > 24. {
+                pintor.text(
+                    rect.left_top() + egui::vec2(6., 5.),
+                    egui::Align2::LEFT_TOP,
+                    format!(
+                        "{}\n{:.0}%",
+                        datos[0].0,
+                        datos[0].1 as f64 / total.max(1) as f64 * 100.
+                    ),
+                    egui::FontId::proportional(12.),
+                    color_fondo(),
+                );
+            }
+            return;
+        }
+        let suma: u64 = datos.iter().map(|d| d.1).sum();
+        if suma == 0 {
+            return;
+        }
+        let mut acumulado = 0;
+        let mut corte = 1;
+        for (i, (_, bytes)) in datos.iter().enumerate() {
+            acumulado += bytes;
+            if acumulado * 2 >= suma && i + 1 < datos.len() {
+                corte = i + 1;
+                break;
+            }
+        }
+        let fraccion = datos[..corte].iter().map(|d| d.1).sum::<u64>() as f32 / suma as f32;
+        let (a, b) = if nivel.is_multiple_of(2) {
+            (
+                egui::Rect::from_min_max(
+                    rect.min,
+                    egui::pos2(rect.left() + rect.width() * fraccion, rect.bottom()),
+                ),
+                egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + rect.width() * fraccion, rect.top()),
+                    rect.max,
+                ),
+            )
+        } else {
+            (
+                egui::Rect::from_min_max(
+                    rect.min,
+                    egui::pos2(rect.right(), rect.top() + rect.height() * fraccion),
+                ),
+                egui::Rect::from_min_max(
+                    egui::pos2(rect.left(), rect.top() + rect.height() * fraccion),
+                    rect.max,
+                ),
+            )
+        };
+        pintar(pintor, a, &datos[..corte], total, colores, nivel + 1);
+        pintar(pintor, b, &datos[corte..], total, colores, nivel + 1);
+    }
+    pintar(ui.painter(), area, &tipos, total, &colores, 0);
+}
+
+fn duplicados_card(ui: &mut Ui, u: &mut Utilidades) {
+    u.recibir();
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Archivos duplicados", 21.));
+            ui.weak("Lectura y comparación exacta byte a byte · nunca borra archivos");
+        });
+        ui.colored_label(
+            color_secundario(),
+            "Agrupa archivos idénticos por tamaño y contenido. Los enlaces duros al mismo archivo físico se cuentan aparte.",
+        );
+        ui.add_enabled_ui(!u.duplicados_ocupado(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (n, (nombre, _)) in CARPETAS.iter().enumerate() {
+                    if ui
+                        .selectable_value(&mut u.dup_carpeta, n, *nombre)
+                        .changed()
+                    {
+                        u.duplicados = None;
+                        u.dup_mensaje.clear();
+                    }
+                }
+            });
+        });
+        if u.duplicados_ocupado() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Comparando archivos duplicados…");
+                if ui.button("Detener").clicked() {
+                    u.detener_duplicados();
+                }
+            });
+        } else if accion(ui, "Buscar duplicados") {
+            u.iniciar_duplicados();
+        }
+        if !u.dup_mensaje.is_empty() {
+            ui.colored_label(color_coral(), &u.dup_mensaje);
+        }
+        if let Some(i) = &u.duplicados {
+            ui.separator();
+            ui.label(titular(
+                format!(
+                    "{} · {} grupos · {} recuperables · {} archivos analizados",
+                    if i.parcial {
+                        "Análisis parcial"
+                    } else {
+                        "Análisis finalizado"
+                    },
+                    i.grupos.len(),
+                    formatear_bytes(i.bytes_recuperables()),
+                    i.archivos
+                ),
+                16.,
+            ));
+            ui.weak(format!(
+                "{} enlaces duros omitidos · {} archivos omitidos",
+                i.enlaces_duros, i.omitidos
+            ));
+            if i.grupos.is_empty() {
+                ui.label("No se encontraron duplicados exactos en la carpeta analizada.");
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("dup_grupos")
+                .max_height(260.)
+                .show(ui, |ui| {
+                    for grupo in i.grupos.iter().take(50) {
+                        egui::Frame::new()
+                            .fill(color_barra_lateral())
+                            .corner_radius(9)
+                            .inner_margin(9)
+                            .show(ui, |ui| {
+                                ui.label(titular(
+                                    format!(
+                                        "{} · {} copias",
+                                        formatear_bytes(grupo.bytes),
+                                        grupo.archivos.len()
+                                    ),
+                                    14.,
+                                ));
+                                for ruta in &grupo.archivos {
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.button("Ver carpeta").clicked()
+                                            && let Some(p) = ruta.parent()
+                                        {
+                                            explorar(p.as_os_str(), &mut u.dup_mensaje);
+                                        }
+                                        ui.add(
+                                            egui::Label::new(
+                                                ruta.file_name()
+                                                    .unwrap_or_default()
+                                                    .to_string_lossy(),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(ruta.display().to_string());
+                                    });
+                                }
+                            });
+                        ui.add_space(4.);
+                    }
+                });
+        }
+    });
 }
 pub(super) fn caja(
     ui: &mut Ui,
     u: &mut Utilidades,
     tiempo: &str,
     bateria: Option<&energia::Bateria>,
+    historial: &mut crate::sistema::historial::Historial,
 ) {
     mostrar_cabecera(
         ui,
@@ -272,9 +470,14 @@ pub(super) fn caja(
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(titular("Aplicaciones de inicio", 19.).color(color_violeta()));
-            ui.weak("Solo lectura · las entradas se leen del registro y de las carpetas Startup");
+            ui.weak(
+                "Registro y carpetas Startup · cambios del usuario con confirmación y respaldo",
+            );
         });
         ui.add_space(4.);
+        if !u.inicio_mensaje.is_empty() {
+            ui.colored_label(color_acento(), &u.inicio_mensaje);
+        }
         match &u.inicio {
             None => {
                 ui.horizontal(|ui| {
@@ -287,17 +490,51 @@ pub(super) fn caja(
             }
             Some(lista) => {
                 ui.label(format!(
-                    "{} entradas detectadas. PULZEH no las modifica: actívalas o desactívalas en Configuración de Windows.",
+                    "{} entradas detectadas. Solo las entradas de usuario en HKCU\\Run pueden activarse o desactivarse aquí; el resto se administra en Configuración de Windows.",
                     lista.len()
                 ));
+                let mut cambio: Option<(String, bool)> = None;
                 egui::ScrollArea::vertical()
                     .id_salt("apps_inicio")
-                    .max_height(240.)
+                    .max_height(280.)
                     .show(ui, |ui| {
                         for app in lista {
                             ui.horizontal_wrapped(|ui| {
                                 ui.strong(&app.nombre);
-                                ui.weak(format!("· {} · {}", app.ambito, app.origen));
+                                ui.weak(format!(
+                                    "· {} · {} · {}",
+                                    app.ambito, app.origen, app.estado
+                                ));
+                                if app.editable
+                                    && let Some(valor) = &app.valor_registro
+                                {
+                                    let deshabilitada = app.estado.starts_with("Deshabilitada");
+                                    if u.inicio_confirmar.as_deref() == Some(valor.as_str()) {
+                                        ui.colored_label(
+                                            color_coral(),
+                                            if deshabilitada {
+                                                "¿Confirmar habilitación?"
+                                            } else {
+                                                "¿Confirmar desactivación?"
+                                            },
+                                        );
+                                        if ui.button("Confirmar").clicked() {
+                                            cambio = Some((valor.clone(), deshabilitada));
+                                        }
+                                        if ui.button("Cancelar").clicked() {
+                                            u.inicio_confirmar = None;
+                                        }
+                                    } else {
+                                        let texto = if deshabilitada {
+                                            "Habilitar"
+                                        } else {
+                                            "Deshabilitar"
+                                        };
+                                        if ui.button(texto).clicked() {
+                                            u.inicio_confirmar = Some(valor.clone());
+                                        }
+                                    }
+                                }
                             });
                             ui.add(
                                 egui::Label::new(
@@ -309,6 +546,39 @@ pub(super) fn caja(
                             ui.add_space(4.);
                         }
                     });
+                if let Some((valor, habilitar)) = cambio {
+                    let inicio = std::time::Instant::now();
+                    match crate::sistema::inicio::alternar_usuario(&valor, habilitar) {
+                        Ok(mensaje) => {
+                            historial.registrar(
+                                if habilitar {
+                                    "Inicio de aplicación habilitado"
+                                } else {
+                                    "Inicio de aplicación deshabilitado"
+                                },
+                                &mensaje,
+                                if habilitar {
+                                    "Deshabilitada"
+                                } else {
+                                    "Habilitada"
+                                },
+                                if habilitar {
+                                    "Habilitada"
+                                } else {
+                                    "Deshabilitada"
+                                },
+                                inicio.elapsed().as_millis() as u64,
+                                true,
+                            );
+                            u.inicio_respaldo = true;
+                            u.inicio_mensaje = mensaje;
+                            u.inicio_confirmar = None;
+                            u.inicio = None;
+                            u.cargar_inicio();
+                        }
+                        Err(e) => u.inicio_mensaje = e,
+                    }
+                }
             }
         }
         ui.horizontal_wrapped(|ui| {
@@ -320,7 +590,42 @@ pub(super) fn caja(
             }
             if ui.button("Volver a leer").clicked() {
                 u.inicio = None;
+                u.inicio_mensaje.clear();
                 u.cargar_inicio();
+            }
+            if u.inicio_respaldo {
+                if u.inicio_restaurar_confirmar {
+                    ui.colored_label(
+                        color_coral(),
+                        "¿Confirmar restauración de todos los cambios de inicio?",
+                    );
+                    if ui.button("Confirmar restauración").clicked() {
+                        let inicio = std::time::Instant::now();
+                        match crate::sistema::inicio::restaurar_respaldo() {
+                            Ok(mensaje) => {
+                                historial.registrar(
+                                    "Inicio restaurado al estado original",
+                                    &mensaje,
+                                    "Cambios de PULZEH",
+                                    "Estado original guardado",
+                                    inicio.elapsed().as_millis() as u64,
+                                    false,
+                                );
+                                u.inicio_respaldo = false;
+                                u.inicio_mensaje = mensaje;
+                                u.inicio_restaurar_confirmar = false;
+                                u.inicio = None;
+                                u.cargar_inicio();
+                            }
+                            Err(e) => u.inicio_mensaje = e,
+                        }
+                    }
+                    if ui.button("Cancelar restauración").clicked() {
+                        u.inicio_restaurar_confirmar = false;
+                    }
+                } else if ui.button("Restaurar cambios de inicio").clicked() {
+                    u.inicio_restaurar_confirmar = true;
+                }
             }
         });
     });

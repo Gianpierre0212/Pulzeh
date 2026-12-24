@@ -10,6 +10,8 @@ pub struct Centro {
     pub seleccionado: Option<(u32, u64)>,
     /// Ruta del ejecutable cacheada solo para el proceso seleccionado.
     pub ruta_seleccionada: Option<(u32, u64, Option<String>)>,
+    /// Hilos, handles, prioridad, memoria y firma cacheados para el detalle.
+    pub detalle_seleccionado: Option<(u32, u64, crate::sistema::procesos::DetalleProceso)>,
     /// Último estado de batería consultado (solo se rellena en portátiles).
     pub bateria: Option<crate::sistema::energia::Bateria>,
     pub motor: Option<f32>,
@@ -30,6 +32,10 @@ pub struct Centro {
     pub ahorro: bool,
     pub claro: bool,
     pub reducir_movimiento: bool,
+    pub perfil: crate::sistema::perfiles::Perfil,
+    pub historial: crate::sistema::historial::Historial,
+    pub arranque_ms: Option<u64>,
+    pub historial_bateria: std::collections::VecDeque<(u8, bool)>,
 }
 
 impl Centro {
@@ -49,7 +55,14 @@ impl Centro {
             datos.ahorro = campos.next() == Some("1");
             datos.claro = campos.next() == Some("1");
             datos.reducir_movimiento = campos.next() == Some("1");
+            datos.perfil = crate::sistema::perfiles::Perfil::desde_indice(
+                campos
+                    .next()
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or(0),
+            );
         }
+        datos.historial = crate::sistema::historial::Historial::cargar();
         datos
     }
 
@@ -62,11 +75,12 @@ impl Centro {
         self.mensaje = match std::fs::write(
             Self::ruta(),
             format!(
-                "{} {} {} {}",
+                "{} {} {} {} {}",
                 self.limite,
                 u8::from(self.ahorro),
                 u8::from(self.claro),
-                u8::from(self.reducir_movimiento)
+                u8::from(self.reducir_movimiento),
+                self.perfil.indice()
             ),
         ) {
             Ok(()) => "Preferencias guardadas".into(),

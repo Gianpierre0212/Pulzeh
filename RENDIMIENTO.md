@@ -1,6 +1,6 @@
 # Rendimiento y mediciones — PULZEH 2.0.0
 
-Todas las cifras de este documento son mediciones reales tomadas en la misma máquina de desarrollo con el ejecutable release. No hay valores estimados ni simulados. Las cifras de la versión 2.0.0 corresponden a diez ciclos completos ejecutados sobre `target/release/PULZEH.exe` (4 987 392 bytes, compilado con `--locked` y `version = "2.0.0"`).
+Todas las cifras de este documento son mediciones reales tomadas en la misma máquina de desarrollo con el ejecutable release. No hay valores estimados ni simulados. Las cifras principales de la versión 2.0.0 corresponden a diez ciclos completos ejecutados sobre `target/release/PULZEH.exe` (5 192 192 bytes, compilado con `--locked` y `version = "2.0.0"`), que incluye todo el alcance ampliado (perfiles, historial, duplicados, red ampliada, seguridad, inicio reversible y detalle de procesos).
 
 ## Entorno
 
@@ -32,103 +32,116 @@ La medición base de 1.0.0 usó el mismo tipo de muestreo (cada 250 ms y las mis
 | Versión | Bytes | Tamaño | Diferencia |
 |---|---|---|---|
 | 1.0.0 | 6 711 296 | 6,71 MB | — |
-| 2.0.0 | 4 987 392 | 4,99 MB | −1 723 904 bytes (−25,7 %) |
+| 2.0.0 (fase 15) | 4 987 392 | 4,99 MB | −1 723 904 bytes (−25,7 %) |
+| 2.0.0 con alcance ampliado | 5 192 192 | 5,19 MB | −1 519 104 bytes respecto a 1.0.0 (−22,6 %) |
 
-## Resultados de la versión 2.0.0 (10 ciclos, 2026-12-23)
+El alcance ampliado añade 204 800 bytes (+4,1 %) respecto al ejecutable de la fase 15; sigue siendo un 22,6 % más pequeño que el de 1.0.0.
+
+## Resultados de la versión 2.0.0 con alcance ampliado (10 ciclos, 2026-12-23)
 
 ### Comparativa por fase
 
 | Fase (n) | PULZEH CPU media / p95 / máx | SYS CPU media / máx | EXT CPU media / máx | RAM residente media / máx | RAM privada media | Hilos máx | Handles máx |
 |---|---|---|---|---|---|---|---|
-| Inicio (413) | 0,23 % / 1,17 % / 3,12 % | 2,4 % / 20,7 % | 1,01 % / 4,69 % | 111,9 / 113,8 MB | 102,6 MB | 18 | 417 |
-| Hardware (628) | 0,20 % / 1,17 % / 3,12 % | 2,2 % / 14,4 % | 0,84 % / 2,34 % | 111,7 / 112,5 MB | 99,9 MB | 19 | 418 |
-| VueltaInicio (280) | 1,02 % / 2,34 % / 3,52 % | 2,7 % / 11,7 % | 0,92 % / 2,73 % | 114,7 / 115,8 MB | 105,9 MB | 19 | 417 |
-| TrasCambios (349) | 1,03 % / 2,34 % / 3,52 % | 3,0 % / 26,7 % | 0,88 % / 2,34 % | 115,6 / 116,1 MB | 107,5 MB | 16 | 411 |
+| Inicio (416) | 0,92 % / 1,95 % / 2,73 % | 2,7 % / 11,3 % | 0,95 % / 4,69 % | 115,7 / 117,1 MB | 102,6 MB | 18 | 417 |
+| Hardware (630) | 0,22 % / 1,17 % / 2,73 % | 2,0 % / 10,9 % | 0,85 % / 5,86 % | 114,1 / 114,7 MB | 100,0 MB | 19 | 420 |
+| VueltaInicio (279) | 0,97 % / 1,95 % / 3,91 % | 2,6 % / 13,7 % | 0,87 % / 5,08 % | 115,5 / 115,9 MB | 105,6 MB | 19 | 419 |
+| TrasCambios (349) | 0,94 % / 1,95 % / 3,52 % | 2,6 % / 10,5 % | 0,88 % / 1,95 % | 115,9 / 116,3 MB | 107,0 MB | 15 | 413 |
 
-La media por fase de las CPU se calcula sobre todas las muestras de los diez ciclos; la RAM, los hilos y los handles son los máximos observados. `VueltaInicio` y `TrasCambios` son fases con la animación de Inicio enfocada, por eso su propia CPU es mayor que el reposo sin foco de la fase `Inicio`.
+La media por fase de las CPU se calcula sobre todas las muestras de los diez ciclos; la RAM, los hilos y los handles son los máximos observados. `VueltaInicio` y `TrasCambios` son fases con la animación de Inicio enfocada. En esta tanda la ventana también estuvo enfocada durante casi toda la fase `Inicio` (excepto el ciclo 1), de modo que su CPU refleja la animación a 20 FPS y no el reposo sin foco de la tanda anterior.
 
 ### Estabilidad por ciclo
 
 | Ciclo | Inicio media / máx | Hardware media / máx | VueltaInicio media | TrasCambios media | Hardware SYS media / máx | Hardware EXT media / máx | WS Inicio / Hardware (media) | Hilos máx Hardware |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 0,19 % / 1,56 % | 0,14 % / 1,17 % | 0,91 % | 0,99 % | 2,7 % / 7,4 % | 0,82 % / 1,95 % | 111,7 / 111,6 MB | 19 |
-| 2 | 0,20 % / 1,56 % | 0,23 % / 2,34 % | 0,93 % | 1,03 % | 2,9 % / 9,4 % | 0,86 % / 1,56 % | 111,7 / 111,6 MB | 19 |
-| 3 | 0,19 % / 2,73 % | 0,17 % / 1,56 % | 1,06 % | 1,01 % | 2,0 % / 6,7 % | 0,84 % / 1,56 % | 111,7 / 111,8 MB | 19 |
-| 4 | 0,31 % / 2,34 % | 0,23 % / 1,95 % | 0,99 % | 1,01 % | 2,2 % / 4,5 % | 0,83 % / 1,17 % | 111,8 / 111,8 MB | 19 |
-| 5 | 0,16 % / 0,78 % | 0,24 % / 3,12 % | 1,16 % | 1,11 % | 2,0 % / 7,5 % | 0,84 % / 1,95 % | 112,4 / 111,7 MB | 19 |
-| 6 | 0,24 % / 2,34 % | 0,17 % / 1,56 % | 0,96 % | 1,08 % | 2,0 % / 8,0 % | 0,82 % / 1,56 % | 113,2 / 112,2 MB | 19 |
-| 7 | 0,18 % / 1,95 % | 0,18 % / 1,95 % | 0,92 % | 1,07 % | 2,3 % / 8,1 % | 0,85 % / 1,95 % | 111,5 / 111,5 MB | 19 |
-| 8 | 0,27 % / 2,73 % | 0,24 % / 1,95 % | 1,04 % | 1,05 % | 1,8 % / 7,6 % | 0,83 % / 1,17 % | 111,5 / 111,6 MB | 19 |
-| 9 | 0,29 % / 2,34 % | 0,18 % / 1,56 % | 1,02 % | 0,97 % | 1,7 % / 4,3 % | 0,85 % / 2,34 % | 111,7 / 111,8 MB | 19 |
-| 10 | 0,27 % / 3,12 % | 0,18 % / 1,95 % | 1,17 % | 0,97 % | 2,8 % / 14,4 % | 0,89 % / 1,95 % | 111,4 / 111,5 MB | 19 |
+| 1 | 0,24 % / 1,95 % | 0,29 % / 2,73 % | 0,33 % | 0,18 % | 2,04 % / 4,9 % | 0,85 % / 1,56 % | 112,2 / 111,9 MB | 19 |
+| 2 | 0,93 % / 2,34 % | 0,19 % / 2,34 % | 1,07 % | 1,05 % | 2,22 % / 7,0 % | 0,84 % / 1,17 % | 115,9 / 114,4 MB | 19 |
+| 3 | 0,93 % / 2,34 % | 0,22 % / 2,34 % | 1,02 % | 0,72 % | 2,37 % / 10,8 % | 0,84 % / 1,17 % | 116,1 / 114,3 MB | 19 |
+| 4 | 1,03 % / 2,34 % | 0,22 % / 1,56 % | 0,99 % | 1,15 % | 1,78 % / 10,9 % | 0,82 % / 1,17 % | 116,2 / 114,3 MB | 19 |
+| 5 | 0,92 % / 2,34 % | 0,19 % / 1,17 % | 1,10 % | 0,98 % | 1,70 % / 9,7 % | 0,85 % / 1,17 % | 115,8 / 114,4 MB | 19 |
+| 6 | 1,01 % / 2,34 % | 0,22 % / 2,34 % | 0,89 % | 1,17 % | 1,91 % / 4,3 % | 0,82 % / 1,56 % | 116,0 / 114,1 MB | 19 |
+| 7 | 1,07 % / 2,73 % | 0,23 % / 2,73 % | 1,11 % | 1,05 % | 1,68 % / 3,4 % | 0,88 % / 4,69 % | 116,2 / 114,5 MB | 19 |
+| 8 | 1,01 % / 2,73 % | 0,20 % / 1,56 % | 1,20 % | 1,06 % | 2,33 % / 6,1 % | 0,84 % / 1,56 % | 116,2 / 114,6 MB | 19 |
+| 9 | 0,99 % / 2,73 % | 0,21 % / 2,34 % | 1,00 % | 0,99 % | 2,27 % / 6,8 % | 0,93 % / 5,86 % | 116,3 / 114,3 MB | 19 |
+| 10 | 1,03 % / 2,73 % | 0,23 % / 2,34 % | 0,92 % | 1,04 % | 1,50 % / 3,8 % | 0,82 % / 1,17 % | 116,3 / 114,3 MB | 19 |
 
-Mediana entre ciclos: Inicio 0,22 % de media (rango 0,16–0,31 %); Hardware 0,18 % (0,14–0,24 %); VueltaInicio 1,00 % (0,91–1,17 %); TrasCambios 1,02 % (0,97–1,11 %). WS media mediana: 111,7 MB en Inicio, 111,7 MB en Hardware, 114,7 MB en VueltaInicio y 115,6 MB en TrasCambios. No hubo ningún proceso `powershell`, `pwsh`, `WMIC` ni `WmiPrvSE` nuevo durante las diez fases de Hardware. En el ciclo 6, fase Inicio, el script detectó un `conhost` ajeno al proceso PULZEH y un pico de SYS de 20,7 % que no coincidió con actividad de PULZEH (EXT máximo 4,30 % y PULZEH máximo 2,34 %); se documenta como actividad del entorno.
+Mediana entre ciclos: Inicio 1,00 % de media (rango 0,24–1,07 %); Hardware 0,22 % (0,19–0,29 %); VueltaInicio 1,01 % (0,33–1,20 %); TrasCambios 1,05 % (0,18–1,17 %). WS media mediana: 116,1 MB en Inicio, 114,3 MB en Hardware, 115,5 MB en VueltaInicio y 115,8 MB en TrasCambios. El ciclo 1 tuvo la ventana sin foco efectivo en la animación (Inicio 0,24 %, VueltaInicio 0,33 %, TrasCambios 0,18 %) y su Hardware fue el más alto (0,29 %) por el arranque inicial; el resto de ciclos es estable.
+
+No hubo ningún proceso `powershell`, `pwsh`, `WMIC` ni `WmiPrvSE` nuevo durante las diez fases de Hardware. En la tanda limpia completa solo se detectó un `conhost` ajeno (`conhost:22760`) durante la fase Inicio del ciclo 7; no pertenece a PULZEH y en esa fase PULZEH no lanzó ninguna utilidad. Los picos de SYS en Hardware (máximo 10,9 % en el ciclo 4) coincidieron con CPU de PULZEH de 0 % en el mismo instante y se documentan como actividad del entorno.
 
 ### Estado de energía registrado
 
-El script detectó batería (`GetSystemPowerStatus`) y registró energía en las 1 670 muestras de los diez ciclos. La batería pasó de 74 % a 72 % durante la tanda, siempre en estado «Descargando», sin conexión a red eléctrica:
+El script detectó batería (`GetSystemPowerStatus`) y registró energía en las 1 674 muestras de los diez ciclos. La batería pasó de 44 % a 41 % durante la tanda, siempre en estado «Descargando», sin conexión a red eléctrica:
 
-| Fase | 74 % | 73 % | 72 % |
-|---|---|---|---|
-| Inicio | 125 | 165 | 123 |
-| Hardware | 188 | 252 | 188 |
-| VueltaInicio | 84 | 112 | 84 |
-| TrasCambios | 70 | 152 | 127 |
+| Fase | 44 % | 43 % | 42 % | 41 % |
+|---|---|---|---|---|
+| Inicio | 22 | 147 | 164 | 83 |
+| Hardware | 0 | 253 | 252 | 125 |
+| VueltaInicio | 0 | 111 | 112 | 56 |
+| TrasCambios | 0 | 140 | 140 | 69 |
 
 En un equipo de escritorio sin batería estos datos no se consultarían ni registrarían, conforme a `CallNtPowerInformation(SystemBatteryState)` y a la detección del script.
 
 ## Comparación con 1.0.0
 
-| Escenario / métrica | 1.0.0 (base) | 2.0.0 (10 ciclos) | Diferencia |
+| Escenario / métrica | 1.0.0 (base) | 2.0.0 ampliado (10 ciclos) | Diferencia |
 |---|---|---|---|
-| Ejecutable | 6 711 296 bytes (6,71 MB) | 4 987 392 bytes (4,99 MB) | −1 723 904 bytes (−25,7 %) |
-| Hardware · PULZEH CPU media | 0,15 % | 0,20 % | +0,05 pp |
-| Hardware · PULZEH CPU máx | 2,34 % | 3,12 % | +0,78 pp |
-| Hardware · SYS CPU media / máx | 4,1 % / 27,5 % | 2,2 % / 14,4 % | −46,3 % / −47,6 % |
-| Hardware · EXT CPU media / máx | 2,30 % / **42,19 %** | 0,84 % / 2,34 % | −63,5 % / **−94,5 %** |
+| Ejecutable | 6 711 296 bytes (6,71 MB) | 5 192 192 bytes (5,19 MB) | −1 519 104 bytes (−22,6 %) |
+| Hardware · PULZEH CPU media | 0,15 % | 0,22 % | +0,07 pp |
+| Hardware · PULZEH CPU máx | 2,34 % | 2,73 % | +0,39 pp |
+| Hardware · SYS CPU media / máx | 4,1 % / 27,5 % | 2,0 % / 10,9 % | −51,2 % / −60,4 % |
+| Hardware · EXT CPU media / máx | 2,30 % / **42,19 %** | 0,85 % / 5,86 % | −63,0 % / **−86,1 %** |
 | Hardware · procesos externos nuevos | 5 `powershell.exe` + 5 `conhost.exe` en 60 s | 0 en 10 ciclos (≈180 s) | −100 % atribuible a PULZEH |
-| Hardware · RAM residente media / máx | 133,0 MB / 133,6 MB | 111,7 MB / 112,5 MB | −16,0 % / −15,8 % |
-| Hardware · RAM privada media | 106,3 MB | 99,9 MB | −6,0 % |
-| Hardware · hilos máx / handles máx | 18 / 432 | 19 / 418 | +1 hilo / −14 handles |
-| Inicio · PULZEH CPU media / máx | 0,21 % / 2,73 % | 0,23 % / 3,12 % | +0,02 pp / +0,39 pp |
-| Inicio · SYS CPU media | 3,3 % | 2,4 % | −27,3 % |
-| Inicio · RAM residente media | 134,4 MB | 111,9 MB | −16,7 % |
+| Hardware · RAM residente media / máx | 133,0 MB / 133,6 MB | 114,1 MB / 114,7 MB | −14,2 % / −14,1 % |
+| Hardware · RAM privada media | 106,3 MB | 100,0 MB | −5,9 % |
+| Hardware · hilos máx / handles máx | 18 / 432 | 19 / 420 | +1 hilo / −12 handles |
+| Inicio · PULZEH CPU media / máx | 0,21 % / 2,73 % | 0,92 % / 2,73 % | no comparable (animación enfocada) |
+| Inicio · SYS CPU media | 3,3 % | 2,7 % | −18,2 % |
+| Inicio · RAM residente media | 134,4 MB | 115,7 MB | −13,9 % |
 | Inicio · RAM privada media | 110,4 MB | 102,6 MB | −7,1 % |
 | Inicio · hilos máx / handles máx | 20 / 417 | 18 / 417 | −2 / 0 |
-| VueltaInicio · PULZEH CPU media / máx | 0,98 % / 1,95 % | 1,02 % / 3,52 % | +0,04 pp / +1,57 pp |
-| VueltaInicio · SYS CPU media | 3,3 % | 2,7 % | −18,2 % |
-| VueltaInicio · RAM residente media | 134,8 MB | 114,7 MB | −14,9 % |
-| VueltaInicio · RAM privada media | 112,8 MB | 105,9 MB | −6,1 % |
-| TrasCambios · PULZEH CPU media / máx | 1,01 % / 1,95 % | 1,03 % / 3,52 % | +0,02 pp / +1,57 pp |
-| TrasCambios · SYS CPU media | 3,3 % | 3,0 % | −9,1 % |
-| TrasCambios · RAM residente media | 135,2 MB | 115,6 MB | −14,5 % |
-| TrasCambios · RAM privada media | 113,6 MB | 107,5 MB | −5,4 % |
+| VueltaInicio · PULZEH CPU media / máx | 0,98 % / 1,95 % | 0,97 % / 3,91 % | −0,01 pp / +1,96 pp |
+| VueltaInicio · SYS CPU media | 3,3 % | 2,6 % | −21,2 % |
+| VueltaInicio · RAM residente media | 134,8 MB | 115,5 MB | −14,3 % |
+| VueltaInicio · RAM privada media | 112,8 MB | 105,6 MB | −6,4 % |
+| TrasCambios · PULZEH CPU media / máx | 1,01 % / 1,95 % | 0,94 % / 3,52 % | −0,07 pp / +1,57 pp |
+| TrasCambios · SYS CPU media | 3,3 % | 2,6 % | −21,2 % |
+| TrasCambios · RAM residente media | 135,2 MB | 115,9 MB | −14,3 % |
+| TrasCambios · RAM privada media | 113,6 MB | 107,0 MB | −5,8 % |
 
 `pp` = puntos porcentuales de la CPU total del equipo. Las cifras de 2.0.0 son medias de los diez ciclos; las de la base provienen de la medición única de referencia con el mismo script (20 s en Inicio y 60 s en Hardware).
 
+### Referencia de la fase 15 (mismo 2.0.0 sin alcance ampliado)
+
+La tanda final previa al alcance ampliado, sobre el ejecutable de 4 987 392 bytes y 1 670 muestras, dio: Hardware PULZEH 0,20 % (SYS 2,2 % / máx 14,4 %; EXT 0,84 % / máx 2,34 %), RAM residente 111,7 MB (máx 112,5 MB), privada 99,9 MB, 19 hilos y 418 handles; Inicio 0,23 % / máx 3,12 % (sin foco), VueltaInicio 1,02 %, TrasCambios 1,03 %, WS 114,7 MB y 115,6 MB. Frente a esa referencia, el ejecutable ampliado añade unos 2,4 MB de RAM residente y 2 handles en Hardware, atribuibles a los nuevos módulos y cachés en memoria (historial de acciones, tarjetas de batería/seguridad y estado de inicio), y mantiene la CPU de Hardware en el mismo rango (0,22 % frente a 0,20 %) y la de la animación enfocada en 0,97 % / 0,94 % en VueltaInicio/TrasCambios.
+
 ## Interpretación
 
-- **El pico de Hardware desaparece:** la CPU externa (PowerShell/WMI) pasa de un máximo de 42,19 % en 1.0.0 a 2,34 % en 2.0.0, y ese 2,34 % restante es el propio PowerShell del script de medición, no un proceso hijo de PULZEH. Durante las diez fases de Hardware no se lanzó ningún `powershell.exe`, `pwsh.exe`, `WMIC` ni `conhost.exe` nuevo. En 60 s de Hardware la base lanzaba 5 `powershell.exe` y 5 `conhost.exe`.
-- **Menos CPU del sistema:** con el pico eliminado, SYS CPU en Hardware baja de 4,1 % de media (máx 27,5 %) a 2,2 % (máx 14,4 %). El pico de 14,4 % del ciclo 10 coincide con actividad ajena a PULZEH: la CPU de PULZEH en ese ciclo no superó 1,95 % en Hardware.
-- **CPU propia en reposo:** las diferencias de media (0,02–0,05 pp) están dentro del ruido de resolución de `GetProcessTimes` a 250 ms; el consumo de PULZEH sigue alrededor de 0,2 % de la capacidad total (≈ 3 % de un núcleo lógico) en las fases sin animación.
-- **Animación enfocada:** una primera tanda con la animación a 30 FPS midió 1,8 % de media en VueltaInicio; se redujo a 20 FPS y la tanda final queda en 1,02 % en VueltaInicio y 1,03 % en TrasCambios, prácticamente igual que 1.0.0 (0,98 % y 1,01 %) y con los picos un poco más altos (3,52 % frente a 1,95 %) por la resolución de las muestras individuales. La prueba directa de sensibilidad con ventana enfocada (8 s) dio 1,39 % a 33 ms, 0,86 % a 50 ms, 0,61 % a 66 ms y 0,38 % a 100 ms; se fijó 50 ms por equilibrio entre fluidez y consumo.
-- **Memoria:** la memoria residente baja entre un 14,5 % y un 16,7 % en todas las fases (≈ 19–23 MB menos) y la privada entre un 5,4 % y un 7,1 %. Los handles máximos bajan en Hardware (432 → 418) y los hilos suben uno en Hardware (18 → 19) por la cola de trabajos y los canales de monitorización; aun así el consumo de CPU y memoria baja.
-- **Procesos externos:** en la tanda final solo apareció un `conhost` ajeno durante la fase Inicio del ciclo 6; no hubo ningún proceso auxiliar nuevo en Hardware. La cifra de EXT CPU de la fase Inicio (1,01 % de media) corresponde al propio script de medición, que es PowerShell.
+- **El pico de Hardware desaparece:** la CPU externa (PowerShell/WMI) pasa de un máximo de 42,19 % en 1.0.0 a 5,86 % en la tanda ampliada (máximo en el ciclo 9, con PULZEH al 0 % en ese instante), y el resto es el propio PowerShell del script de medición, no un proceso hijo de PULZEH. Durante las diez fases de Hardware no se lanzó ningún `powershell.exe`, `pwsh.exe`, `WMIC` ni `conhost.exe` nuevo. En 60 s de Hardware la base lanzaba 5 `powershell.exe` y 5 `conhost.exe`.
+- **Menos CPU del sistema:** con el pico eliminado, SYS CPU en Hardware baja de 4,1 % de media (máx 27,5 %) a 2,0 % (máx 10,9 %). El pico de 10,9 % del ciclo 4 coincide con actividad ajena a PULZEH: la CPU de PULZEH en ese ciclo no superó 1,56 % en Hardware.
+- **CPU propia en reposo:** Hardware se mantiene en 0,22 % de media (0,19–0,29 % por ciclo), alrededor de 3,5 % de un núcleo lógico, ~0,07 pp por encima de 1.0.0 y ~0,02 pp por encima de la referencia de la fase 15, dentro del ruido de resolución de `GetProcessTimes` a 250 ms.
+- **Animación enfocada:** VueltaInicio queda en 0,97 % de media y TrasCambios en 0,94 %, en línea con 1.0.0 (0,98 % y 1,01 %) y con la fase 15 (1,02 % y 1,03 %). Los picos propios suben a 3,91 % y 3,52 % por muestras individuales puntuales. En la fase Inicio de esta tanda la ventana permaneció enfocada en nueve de los diez ciclos y la animación de 20 FPS explica el ~1 % de media (el ciclo 1, sin foco efectivo, dio 0,24 %); la animación se sigue pausando con «Reducir movimiento», modo ahorro, perfil Ahorro de batería, ventana minimizada o sin foco, o herramienta abierta.
+- **Memoria:** la memoria residente baja entre un 13,9 % y un 14,3 % frente a 1.0.0 (≈ 19 MB menos) y la privada entre un 5,8 % y un 7,1 %. Los handles máximos bajan en Hardware (432 → 420) y los hilos suben uno (18 → 19) por la cola de trabajos y los canales de monitorización; aun así el consumo de CPU y memoria se mantiene por debajo de la base.
+- **Procesos externos:** en la tanda limpia solo apareció un `conhost` ajeno durante la fase Inicio del ciclo 7; no hubo ningún proceso auxiliar nuevo en Hardware. La cifra de EXT CPU de la fase Inicio (0,95 % de media) corresponde al propio script de medición, que es PowerShell.
 - **Límites de la muestra:** las cifras de RAM y handles son máximos de proceso y las de CPU son porcentajes de la capacidad total; no se comparan segundos absolutos entre fases con duraciones distintas.
 
 ## Otros cambios de consumo verificados
 
 - **Inventario de hardware:** se consulta una sola vez al entrar en Hardware, fuera del hilo gráfico, con APIs nativas; no quedan procesos `powershell.exe` ni `conhost.exe` asociados a PULZEH.
-- **Animación:** la portada de Inicio solicita repintado cada 50 ms (20 FPS) solo mientras está enfocada, visible, sin movimiento reducido ni modo ahorro. Al cambiar de vista se detiene.
+- **Animación:** la portada de Inicio solicita repintado cada 50 ms (20 FPS) solo mientras está enfocada, visible, sin movimiento reducido, sin modo ahorro ni perfil Ahorro de batería. Al cambiar de vista se detiene.
+- **Perfiles:** solo cambian el intervalo de muestreo (1 s o 3 s) y la pausa de la animación de PULZEH; no lanzan procesos ni tocan servicios, energía o red.
 - **GPU:** el hilo de PDH se pausa cuando la ventana está minimizada o la vista no muestra el motor gráfico (Procesos, Almacenamiento, Herramientas o Preferencias) y descarta el intervalo acumulado al reanudar.
-- **Tabla de procesos:** solo se refresca en las vistas que la necesitan y se libera al salir, devolviendo handles y memoria.
-- **Historiales:** colas `VecDeque` de 60 elementos como máximo, sin `Vec::remove(0)`.
-- **Búsquedas y limpieza:** límites de 100 000 entradas/15 s para archivos grandes, 50 000/8 s para temporales, 256 entradas de inicio y 48 niveles de pila.
-- **Preferencias:** modo ahorro con intervalo de 3 s; la batería se consulta como máximo cada 5 s y solo en portátiles.
+- **Tabla de procesos:** solo se refresca en las vistas que la necesitan y se libera al salir, devolviendo handles y memoria. El detalle ampliado (firma, hilos, handles, memoria y CPU) se consulta solo al abrir la ficha y se cachea por PID e instante.
+- **Historiales:** colas `VecDeque` de 60 elementos como máximo, sin `Vec::remove(0)`; la serie de batería se limita a 240 cambios en portátiles.
+- **Batería y seguridad:** la batería se consulta como máximo cada 5 s y solo en portátiles; el diagnóstico de seguridad y los adaptadores detallados se ejecutan solo al pulsarlos, en la cola de trabajos.
+- **Historial de acciones:** se escribe en `%LOCALAPPDATA%\Pulzeh-historial.tsv` solo cuando se completa una acción registrada (no en cada muestra); la prueba de velocidad y los duplicados solo corren bajo acción explícita.
+- **Búsquedas y limpieza:** límites de 100 000 entradas/15 s para archivos grandes, 120 000/8 000/256 MiB/15 s para duplicados, 50 000/8 s para temporales, 256 entradas de inicio y 48 niveles de pila (64 en duplicados).
+- **Preferencias:** modo ahorro con intervalo de 3 s; cinco valores persistidos (incluido el perfil).
 
 ## Limitaciones de la medición
 
-- El equipo es un portátil con batería; el estado de carga cambió durante la sesión y se documenta tal cual. La energía no se registra en equipos de escritorio.
+- El equipo es un portátil con batería; el estado de carga cambió durante la sesión (44 % → 41 %) y se documenta tal cual. La energía no se registra en equipos de escritorio.
 - SYS CPU y EXT CPU incluyen la actividad del propio script de medición y de Windows; PULZEH CPU es la cifra comparable entre versiones.
+- En esta tanda la ventana estuvo enfocada durante la fase Inicio en nueve ciclos, por lo que la CPU de Inicio refleja la animación a 20 FPS y no es directamente comparable con la fase Inicio sin foco de la base o de la referencia de la fase 15. Hardware, VueltaInicio y TrasCambios sí son comparables.
 - Las mediciones se hicieron en una sola máquina; no constituyen una garantía para otros procesadores, tamaños de pantalla o cargas de trabajo.
 - El ejecutable de 1.0.0 se midió con la misma resolución de pantalla y las mismas métricas, pero en un momento distinto y con un único ciclo de referencia; la comparación de CPU externa se centra en el pico reproducible de PowerShell/WMI y en los procesos nuevos, no en variaciones de fondo.

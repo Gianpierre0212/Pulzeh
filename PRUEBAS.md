@@ -9,9 +9,9 @@ Fecha de la verificación final: 23 de diciembre de 2026. Entorno: Windows 11 Pr
 | `cargo fmt --check` | Superado |
 | `cargo check --locked` | Superado |
 | `cargo clippy --locked --all-targets -- -D warnings` | Superado sin avisos |
-| `cargo test --locked` | 33 superadas, 1 ignorada, 0 fallidas |
+| `cargo test --locked` | 51 superadas, 1 ignorada, 0 fallidas |
 | `cargo audit` | 0 vulnerabilidades; 10 avisos de mantenimiento/yanked documentados en [SEGURIDAD.md](SEGURIDAD.md) |
-| `cargo build --release --locked` | Superado; `target/release/PULZEH.exe` de 4 987 392 bytes |
+| `cargo build --release --locked` | Superado; `target/release/PULZEH.exe` de 5 192 192 bytes |
 
 ## Pruebas automáticas
 
@@ -36,7 +36,16 @@ La suite se ejecuta con `cargo test --locked`. Todas las pruebas son unitarias y
 | `sistema::hardware` | `adaptadores_del_registro_tienen_nombre` | Los adaptadores gráficos tienen nombre aunque falte un campo. |
 | ídem | `disco_fisico_sin_modelo_tiene_nombre_alternativo` | Un disco sin modelo recibe un nombre alternativo legible. |
 | ídem | `nombres_de_interfaz_conocidos` | Traducción de tipos de interfaz de disco (NVMe, SATA, etc.). |
+| `sistema::duplicados` | `detecta_identicos_y_separa_distintos` | Archivos temporales propios: agrupa idénticos por contenido exacto y separa los distintos. |
+| ídem | `mismo_tamano_y_prefijo_distinto_no_son_duplicados` | Archivos del mismo tamaño que solo comparten prefijo no se consideran duplicados. |
+| ídem | `los_enlaces_duros_no_son_duplicados` | Los enlaces duros al mismo archivo físico se contabilizan aparte y no como duplicados. |
+| ídem | `cancelacion_y_raiz_inexistente` | La cancelación y una raíz inexistente terminan sin fallar ni inventar resultados. |
+| `sistema::historial` | `csv_y_json_escapan_caracteres` | Exportación CSV/JSON con escapado correcto de comillas, comas y saltos de línea. |
+| ídem | `limite_de_entradas_y_limpieza` | Tope de 100 entradas y vaciado del historial. |
+| ídem | `fecha_utc_tiene_formato_estable` | La fecha UTC del historial mantiene un formato estable. |
 | `sistema::inicio` | `lectura_no_falla_y_es_acotada` | La lectura de aplicaciones de inicio no falla y respeta el máximo de 256 entradas. |
+| ídem | `aprobacion_interpreta_bytes_conocidos` | Interpretación de los bytes de `StartupApproved` (habilitado/deshabilitado). |
+| ídem | `rechaza_nombres_invalidos_sin_tocar_registro` | Nombres vacíos, con NUL o demasiado largos se rechazan sin escribir en el registro. |
 | `sistema::mantenimiento` | `categorias_respetan_su_directorio` | Cada extensión solo se admite en su origen. |
 | ídem | `elimina_solo_el_archivo_de_prueba_que_no_cambio` | Solo se elimina el archivo propio que conserva tamaño, fechas y ruta. |
 | ídem | `impulso_solo_sobre_auxiliar_propio` | El impulso de RAM actúa sobre un proceso auxiliar de prueba propio. |
@@ -44,17 +53,26 @@ La suite se ejecuta con `cargo test --locked`. Todas las pruebas son unitarias y
 | ídem | `auxiliar_ram` (ignorada) | Proceso auxiliar que asigna 32 MB y espera 5 s; se ejecuta desde `impulso_solo_sobre_auxiliar_propio` con `--ignored`. |
 | `sistema::memoria` | `calcula_la_mitad_de_la_memoria` | Porcentaje de memoria correcto. |
 | ídem | `devuelve_cero_si_no_hay_memoria_total` | Evita división por cero. |
+| `sistema::perfiles` | `perfiles_tienen_indice_reversible_y_limites` | Los cinco perfiles tienen índice reversible y el índice se limita al rango válido. |
+| ídem | `perfiles_de_ahorro_reducen_muestreo` | Ahorro de batería reduce el muestreo a 3 s y pausa la animación; el resto respeta el ahorro manual. |
 | `sistema::procesos` | `pid_del_sistema_no_se_consulta` | No se abre la ruta de PIDs reservados. |
 | ídem | `ruta_del_propio_proceso_es_absoluta` | La ruta del proceso propio es absoluta y corresponde al ejecutable de prueba. |
-| `sistema::red` | `calcula_velocidades_por_intervalo` | Cálculo de descarga/subida por intervalo. |
+| ídem | `detalle_del_propio_proceso_tiene_datos_reales` | El detalle del propio proceso devuelve ruta, firma, hilos, handles, prioridad y memoria reales. |
+| ídem | `tiempo_de_arranque_es_real` | `tiempo_desde_arranque_ms` devuelve un tiempo real positivo. |
+| `sistema::red` | `jitter_y_perdida_se_calculan_con_muestras` | Jitter (diferencia media absoluta entre RTT consecutivos) y pérdida porcentual con muestras conocidas. |
+| ídem | `calcula_velocidades_por_intervalo` | Cálculo de descarga/subida por intervalo. |
 | ídem | `ignora_intervalos_nulos_o_interfaces_nuevas` | No produce picos falsos con intervalos nulos o interfaces nuevas. |
+| `sistema::seguridad` | `lectura_no_falla_y_es_coherente` | La lectura real de servicios/registro no falla y devuelve estados coherentes. |
+| ídem | `servicio_inexistente_no_devuelve_estado` | Un servicio inexistente no devuelve estado inventado. |
+| ídem | `dword_inexistente_es_none` | Un valor de registro inexistente se representa como `None`. |
+| `sistema::velocidad` | `resumen_sin_datos_es_honesto` | El resumen de la prueba de velocidad sin datos muestra «no disponible» y no estima cifras. |
 | `sistema::rendimiento` | `no_activa_eficiencia_si_cambio_el_instante_de_inicio` | EcoQoS rechaza un PID reutilizado. |
 | ídem | `no_ajusta_el_propio_proceso_ni_pids_del_sistema` | Prioridad/EcoQoS rechazan PULZEH y PIDs del sistema. |
 | `sistema::trabajos` | `ejecuta_y_devuelve_el_resultado` | La cola ejecuta un trabajo y devuelve su resultado. |
 | ídem | `reparte_varios_trabajos` | Varios trabajos concurrentes se completan sin perder resultados. |
 | `sistema::utilidades` | `limita_y_ordena` | Archivos grandes: tope de 100, orden, cancelación y clasificación por tipo. |
 
-Resultado esperado y comprobado: **33 superadas, 1 ignorada (`auxiliar_ram`), 0 fallidas**. La línea adicional `1 passed; 33 filtered out` que aparece al ejecutar `cargo test` corresponde al subproceso de `auxiliar_ram` que lanza `impulso_solo_sobre_auxiliar_propio` para probar el impulso de RAM.
+Resultado esperado y comprobado: **51 superadas, 1 ignorada (`auxiliar_ram`), 0 fallidas**. La línea adicional `1 passed; 51 filtered out` que aparece al ejecutar `cargo test` corresponde al subproceso de `auxiliar_ram` que lanza `impulso_solo_sobre_auxiliar_propio` para probar el impulso de RAM. Hay 52 atributos `#[test]` en total.
 
 ## Pruebas funcionales realizadas
 
@@ -63,8 +81,15 @@ Resultado esperado y comprobado: **33 superadas, 1 ignorada (`auxiliar_ram`), 0 
 - **Limpieza:** la prueba automática crea un archivo temporal, comprueba que un archivo modificado no se borra y que el archivo propio sin cambios sí se elimina; las categorías rechazan rutas y extensiones ajenas.
 - **Procesos:** se verificó el rechazo de autoajuste y de PIDs del sistema; el impulso de RAM se probó con un proceso auxiliar propio. No se modificaron procesos ajenos durante las pruebas.
 - **Almacenamiento:** la prueba automática crea 106 archivos temporales propios y confirma el límite de 100 resultados, el orden descendente, la cancelación y la clasificación por tipo.
-- **Aplicaciones de inicio:** la lectura real terminó sin error y respetó el límite de 256 entradas; no se modificó ninguna entrada.
-- **Diálogos y herramientas:** las consultas rápidas dirigen a la herramienta prevista y el asistente muestra evidencia honesta con y sin procesos.
+- **Aplicaciones de inicio:** la lectura real terminó sin error y respetó el límite de 256 entradas; no se modificó ninguna entrada del registro del usuario durante la verificación (la escritura y la restauración se cubren con pruebas unitarias de validación y revisión de código).
+- **Inicio reversible:** las pruebas automáticas verifican la interpretación de bytes de `StartupApproved` y el rechazo de nombres inválidos sin escribir en el registro; no se deshabilitó ni rehabilitó ninguna entrada real.
+- **Duplicados:** las cuatro pruebas automáticas crean archivos temporales propios (idénticos, mismo tamaño con prefijo distinto, enlaces duros y raíz inexistente/cancelación) y confirman comparación exacta y solo lectura.
+- **Historial:** pruebas de escapado CSV/JSON, fecha UTC estable y límite de 100 entradas con vaciado; la exportación valida que `LOCALAPPDATA` sea absoluto.
+- **Seguridad de solo lectura:** la lectura real de servicios y valores de registro terminó sin error y sin escribir nada; las pruebas cubren servicio y valor inexistentes.
+- **Red ampliada:** las pruebas automáticas cubren jitter y pérdida ICMP con muestras conocidas; la prueba de velocidad solo tiene prueba de formato honesto sin datos. No se ejecutó la prueba de velocidad contra `speed.cloudflare.com` durante la verificación para no enviar datos externos.
+- **Detalle de proceso y arranque:** las pruebas del propio proceso devuelven ruta absoluta, firma, hilos, handles, prioridad, memoria y tiempo de arranque reales; no se consultaron procesos ajenos.
+- **Perfiles e interfaz:** pruebas de índice reversible, límites, intervalo y pausa de animación; las capturas actualizadas se tomaron con `LOCALAPPDATA` temporal y muestran las nuevas tarjetas.
+- **Diálogos y herramientas:** las consultas rápidas dirigen a la herramienta prevista y el asistente muestra evidencia honesta con y sin procesos y reconoce las palabras clave ampliadas.
 - **Atajos y navegación:** las capturas y el script de medición confirman los atajos `Alt+1`, `Alt+3`, `Alt+4` y `Alt+7`; `Alt+2`, `Alt+5` y `Alt+6` comparten la misma tabla de correspondencia. El clic en la barra de título no cambia de vista (necesario para activar la ventana antes de medir). La desactivación de atajos con un modal abierto y la activación con `Enter`/`Espacio` se revisaron en el código; las pruebas de interfaz cubren las consultas rápidas y los estados. No se modificaron procesos ajenos, servicios, planes de energía ni archivos personales durante la verificación final.
 
 ## Pruebas visuales
@@ -83,9 +108,9 @@ Comprobaciones visuales: la barra lateral conserva los siete accesos y el pie de
 
 ## Pruebas de rendimiento
 
-Se ejecutaron 10 ciclos completos con `medir.ps1` sobre `target/release/PULZEH.exe` (12 s en Inicio, 18 s en Hardware, vuelta a Inicio y cinco cambios de vista con `Alt+3`/`Alt+1`). Cada ciclo registra CPU de PULZEH, CPU del sistema, CPU de PowerShell/WMI, memoria residente y privada, hilos, handles, procesos auxiliares nuevos y, por ser portátil, estado de energía. La tanda final produjo 1 670 muestras (413 en Inicio, 628 en Hardware, 280 en VueltaInicio y 349 en TrasCambios); los resultados comparativos están en [RENDIMIENTO.md](RENDIMIENTO.md).
+Se ejecutaron 10 ciclos completos con `medir.ps1` sobre el `target/release/PULZEH.exe` final del alcance ampliado (5 192 192 bytes; 12 s en Inicio, 18 s en Hardware, vuelta a Inicio y cinco cambios de vista con `Alt+3`/`Alt+1`). Cada ciclo registra CPU de PULZEH, CPU del sistema, CPU de PowerShell/WMI, memoria residente y privada, hilos, handles, procesos auxiliares nuevos y, por ser portátil, estado de energía. La tanda ampliada tiene 1 674 muestras (416 en Inicio, 630 en Hardware, 279 en VueltaInicio y 349 en TrasCambios); los resultados comparativos están en [RENDIMIENTO.md](RENDIMIENTO.md). Las cifras de la tanda de 1 670 muestras (4 987 392 bytes, antes de añadir el alcance ampliado) se conservan en el historial de commits y en [RENDIMIENTO.md](RENDIMIENTO.md) como referencia de la fase 15.
 
-Resumen de la medición final: PULZEH CPU media de 0,20 % en Hardware (frente a 0,15 % de 1.0.0), CPU externa máxima de 2,34 % (frente a 42,19 % de la base), sin procesos `powershell`, `pwsh`, `WMIC` ni `conhost` nuevos en las diez fases de Hardware, y RAM residente media de 111,7 MB (frente a 133,0 MB). En el ciclo 6 de Inicio apareció un `conhost` ajeno y un pico de SYS de 20,7 %, documentado como actividad del entorno. Una primera tanda con la animación a 30 FPS dio 1,8 % en VueltaInicio; tras ajustarla a 20 FPS se repitió la tanda completa y se obtuvieron 1,02 % en VueltaInicio y 1,03 % en TrasCambios.
+Resumen de la tanda final ampliada: PULZEH CPU media de 0,22 % en Hardware (frente a 0,15 % de 1.0.0), CPU externa máxima de 5,86 % (frente a 42,19 % de la base), sin procesos `powershell`, `pwsh`, `WMIC` ni `WmiPrvSE` nuevos en las diez fases de Hardware, y RAM residente media de 114,1 MB (frente a 133,0 MB). En la tanda limpia solo apareció un `conhost` ajeno en la fase Inicio del ciclo 7; en las diez fases de Hardware no hubo ninguno. Los picos de SYS de hasta 10,9 % en Hardware coinciden con actividad del entorno y con CPU de PULZEH de 0 % en ese instante. La variación de batería (44 % → 41 %, siempre «Descargando») y el reparto por fase se detallan en [RENDIMIENTO.md](RENDIMIENTO.md). En esta tanda la animación de Inicio estuvo activa durante casi toda la fase Inicio (el ciclo 1, sin foco efectivo, quedó en 0,24 %; el resto osciló alrededor de 1 %), por lo que la columna Inicio no es comparable con el reposo sin foco de la tanda anterior.
 
 Además se probó directamente la sensibilidad de la animación con la ventana enfocada durante 8 s: 1,39 % con repintado cada 33 ms (30 FPS), 0,86 % cada 50 ms (20 FPS), 0,61 % cada 66 ms (15 FPS) y 0,38 % cada 100 ms (10 FPS). Esa prueba usó una compilación temporal con el intervalo configurable; la versión final fija 50 ms.
 

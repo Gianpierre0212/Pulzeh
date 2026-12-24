@@ -4,19 +4,22 @@
 
 PULZEH se ejecuta con los privilegios del usuario actual, sin elevar permisos ni instalar servicios o controladores. Su superficie de riesgo se reduce a cuatro áreas: lectura de datos del equipo, operaciones de mantenimiento solicitadas por el usuario, ejecución de utilidades incluidas en Windows y dependencias de terceros.
 
-No envía telemetría ni datos a Internet. Las únicas conexiones de red se inician cuando el usuario pulsa explícitamente una prueba de diagnóstico (o al abrir una herramienta que la incluye):
+No envía telemetría. Las conexiones de red se inician solo cuando el usuario pulsa explícitamente una prueba:
 
 - Resolución DNS de `www.microsoft.com` y conexión TCP al puerto 443.
-- Eco ICMP a `1.1.1.1` con `IcmpSendEcho` (si el firewall lo bloquea se informa, sin estimar).
+- Seis eco ICMP a `1.1.1.1` con `IcmpSendEcho` (si el firewall los bloquea se informa, sin estimar), con media, jitter y pérdida.
+- **Prueba de velocidad:** solo al pulsar «Iniciar prueba de velocidad», WinHTTP nativo (sin proxy, HTTPS, tiempos de espera 5/5/10/15 s) descarga 5 MB con `GET /__down?bytes=5000000` y sube 1 MB con `POST /__up` a `speed.cloudflare.com`. Es el único servicio externo y la interfaz avisa antes del consumo de datos. No se ejecuta automáticamente ni al abrir la herramienta.
 
 La apertura de páginas `ms-settings:` del propio Windows mediante `explorer.exe` es local y no genera tráfico de red por sí misma.
 
 ## Datos y privacidad
 
 - Toda la información mostrada procede de APIs locales de Windows, `sysinfo` o del propio equipo. No hay cuentas, nube ni envío de informes.
-- Las preferencias (umbral, ahorro, tema y movimiento reducido) se guardan en `%LOCALAPPDATA%\Pulzeh-preferencias.txt`.
-- El historial del asistente, las alertas, los sensores y los inventarios viven solo en memoria y se descartan al cerrar la aplicación.
-- El análisis de almacenamiento y el inventario de temporales son de solo lectura y no modifican archivos.
+- Las preferencias (umbral, ahorro, tema, movimiento reducido y perfil) se guardan en `%LOCALAPPDATA%\Pulzeh-preferencias.txt` con cinco valores separados por espacios.
+- El historial de acciones se guarda en `%LOCALAPPDATA%\Pulzeh-historial.tsv` (máximo 100 entradas; fecha UTC, acción, resultado, estado anterior/posterior, duración real y marca de reversible). No guarda rutas personales ni contenido de archivos. La exportación CSV/JSON escribe `Pulzeh-historial.csv` o `Pulzeh-historial.json` en `%LOCALAPPDATA%` solo al pulsar el botón y exige que `LOCALAPPDATA` sea una ruta absoluta.
+- El respaldo de cambios de inicio se guarda en `%LOCALAPPDATA%\Pulzeh-inicio-respaldo.tsv`: nombre del valor de `HKCU\...\Run` y bytes originales de su valor `StartupApproved` (o `-` si no existía). Permanece hasta que se restaura y se elimina entonces.
+- El historial del asistente, las alertas, la serie de batería de la sesión, los sensores y los inventarios viven solo en memoria y se descartan al cerrar la aplicación.
+- El análisis de almacenamiento, el mapa por tipo/carpetas, la búsqueda de duplicados y el inventario de temporales son de solo lectura y no modifican archivos. La lectura de adaptadores y el diagnóstico de seguridad tampoco escriben nada.
 - Los datos que Windows no expone se muestran como «No disponible»; nunca se rellena un valor con una estimación.
 
 ## Operaciones con efecto sobre el sistema
@@ -39,6 +42,18 @@ Solo se aplica a procesos de la misma sesión distintos del propio y de los PIDs
 
 Se consulta `powercfg.exe /list`, se validan los identificadores devueltos en esa misma consulta y se ejecuta `powercfg.exe /setactive` con el identificador elegido. El resultado se verifica volviendo a listar. Si los planes cambiaron entre medias se cancela la operación. El cambio afecta a todo el sistema y persiste.
 
+### Gestión reversible de aplicaciones de inicio
+
+Solo se pueden deshabilitar o rehabilitar entradas del usuario en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Antes de escribir se valida el nombre (no vacío, hasta 256 caracteres, sin NUL y sin espacios en los extremos) y se comprueba que la entrada siga existiendo en `Run`. Se guarda el valor binario original de `HKCU\...\Explorer\StartupApproved\Run` en el respaldo antes de modificarlo; deshabilitar escribe 12 bytes con primer byte 3 (estado deshabilitado reconocido por Windows), habilitar borra el valor de `StartupApproved`. Cualquier error de la API de registro se devuelve como mensaje. «Restaurar cambios de inicio» escribe de nuevo todos los valores originales (o los borra si no existían) y solo elimina el respaldo si no hubo errores. Si la escritura falla después de guardar el respaldo, el archivo permanece para poder restaurar más tarde. La interfaz exige confirmación para cada cambio y para restaurar; el cambio se aplica al iniciar sesión de nuevo. Las entradas de `HKLM`, `WOW6432Node` y las carpetas Startup se muestran pero nunca se modifican.
+
+### Diagnóstico de seguridad de solo lectura
+
+La tarjeta de seguridad de Preferencias consulta `OpenSCManagerW`/`OpenServiceW`/`QueryServiceStatus` para `WinDefend` y `mpssvc`, y lee valores del registro (`Real-Time Protection`, recuento de exclusiones de Defender, `EnableFirewall` por perfil y `EnableLUA` de UAC) con `RegOpenKeyExW`/`RegQueryValueExW`/`RegQueryInfoKeyW` y `KEY_READ`. No escribe en el registro, no cambia servicios ni protecciones y no interroga el Centro de seguridad por COM (los antivirus/firewalls de terceros se indican como no consultados).
+
+### Búsqueda de duplicados
+
+Solo lee metadatos y contenido de la carpeta elegida. No borra, mueve ni renombra archivos. Omite enlaces simbólicos, puntos de unión, atributos sin conexión y del sistema, y no sigue reparse points; abre archivos de solo lectura y abre identificadores con `FILE_READ_ATTRIBUTES` para detectar enlaces duros. Límites de 120 000 entradas, 8 000 candidatos, 256 MiB comparados y 15 s, con pila máxima de 64 niveles.
+
 ### Otras utilidades del sistema
 
 PULZEH no borra la papelera ni cachés ajenas; para esas tareas abre Configuración o utilidades de Windows. El vaciado de DNS es una acción explícita con `ipconfig.exe /flushdns` y muestra el antes y el después. El botón para abrir el liberador de disco usa `cleanmgr.exe` del sistema.
@@ -55,10 +70,11 @@ Salvo `explorer.exe` (que abre la interfaz de Windows), los procesos se crean co
 
 ## Memoria y código nativo
 
-- Los bloques `unsafe` se concentran en `hardware.rs`, `sensores.rs`, `energia.rs`, `red.rs`, `rendimiento.rs`, `mantenimiento.rs` y `procesos.rs`, y llevan un comentario `SAFETY` que justifica tamaños, validez de punteros y liberación de identificadores o tablas.
-- Las tablas nativas (`GetIfTable2`, `GetAdaptersAddresses`) y los identificadores de proceso, disco, batería, ICMP y PDH se liberan en todas las rutas. Cuando una lectura falla se devuelve `None` o una lista vacía, sin pánicos.
+- Los bloques `unsafe` se concentran en `hardware.rs`, `sensores.rs`, `energia.rs`, `red.rs`, `rendimiento.rs`, `mantenimiento.rs`, `procesos.rs`, `inicio.rs`, `seguridad.rs`, `duplicados.rs` y `velocidad.rs`, y llevan un comentario `SAFETY` que justifica tamaños, validez de punteros y liberación de identificadores o tablas.
+- Las tablas nativas (`GetIfTable2`, `GetAdaptersAddresses`), los handle de WinHTTP (envueltos en `Recurso` con `Drop`), las claves de registro, las instantáneas ToolHelp y los identificadores de proceso, disco, batería, ICMP y PDH se liberan en todas las rutas. Cuando una lectura falla se devuelve `None` o una lista vacía, sin pánicos.
+- `WinVerifyTrust` consulta la firma en caché local (`WTD_CACHE_ONLY_URL_RETRIEVAL`, `WTD_REVOKE_NONE`) y cierra siempre el estado de verificación con `WTD_STATEACTION_CLOSE`; no genera tráfico de red al abrir el detalle de un proceso.
 - En código de producción en tiempo de ejecución no quedan `unwrap()`/`expect()` sobre datos externos. Los dos `expect` restantes son los PNG de icono y logotipo incrustados en tiempo de compilación, garantizados por el proceso de compilación (`build.rs` usa `expect` solo durante la compilación). El único `unwrap` sobre una colección se eliminó al revisar el gráfico de Inicio.
-- Los límites de tiempo y entradas evitan recorridos sin fin en árboles de archivos: 100 000 entradas o 15 s en archivos grandes, 50 000 u 8 s en temporales, 256 entradas de inicio, 48 niveles de pila, 100 resultados grandes y 20 filas por página en Procesos.
+- Los límites de tiempo y entradas evitan recorridos sin fin en árboles de archivos: 100 000 entradas o 15 s en archivos grandes, 120 000/8 000/256 MiB/15 s en duplicados, 50 000 u 8 s en temporales, 256 entradas de inicio, 48 niveles de pila (64 en duplicados), 128 adaptadores, 64 KiB de prefijo comparado, 100 resultados grandes, 100 acciones de historial y 20 filas por página en Procesos. Los campos de historial se recortan a 600 caracteres y los nombres de acción a 120.
 
 ## Dependencias
 
@@ -74,5 +90,7 @@ Características acotadas: `sysinfo` solo activa `system`, `disk` y `network` (s
 
 - Revisa siempre la lista y la confirmación antes de eliminar archivos; la acción es permanente.
 - Evita activar prioridad reducida o modo eficiencia en aplicaciones críticas para tu trabajo y restáuralos si notas lentitud.
+- La prueba de velocidad envía 5 MB de descarga y 1 MB de subida a `speed.cloudflare.com`; úsala solo si aceptas ese consumo de datos. El análisis de duplicados no borra nada: revisa las carpetas antes de decidir manualmente.
+- Deshabilitar una entrada de inicio no la elimina de `Run`: guarda el estado original en el respaldo y puede restaurarse desde la propia tarjeta. Si dudas, restaura los cambios antes de desinstalar o limpiar PULZEH manualmente.
 - La ausencia de temperaturas de CPU/GPU o de salud SMART significa que Windows o el firmware no las exponen; no instales controladores de terceros solo para obtenerlas.
 - Ejecuta `cargo audit` periódicamente y actualiza dependencias con revisión de cambios.

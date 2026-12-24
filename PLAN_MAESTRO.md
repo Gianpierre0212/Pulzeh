@@ -114,6 +114,52 @@ Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales 
 - [x] `README.md` actualizado a 2.0.0; nuevos `ARQUITECTURA.md`, `RENDIMIENTO.md`, `SEGURIDAD.md`, `FUNCIONALIDADES.md`, `PRUEBAS.md`, `REGISTRO_DE_CAMBIOS.md` y este plan actualizado.
 - [x] Versión `2.0.0` en `Cargo.toml` y `Cargo.lock`; commits locales en español, sin publicar en GitHub. Árbol de trabajo revisado y estado final documentado.
 
+## FASE 16 — Perfiles de uso ✅
+- [x] Nuevo `sistema/perfiles.rs` con `Perfil` (Equilibrado, Juegos, Trabajo y desarrollo, Ahorro de batería, Personalizado), índice reversible y descripciones honestas. Solo ajustan el intervalo de muestreo (1 s o 3 s) y la pausa de la animación de Inicio; no modifican servicios, registro, energía ni red de Windows.
+- [x] Selector en Preferencias y quinto valor persistido en `Pulzeh-preferencias.txt`. La animación de Inicio respeta el perfil. Pruebas de índice, límites, intervalo y pausa.
+
+## FASE 17 — Historial local de acciones ✅
+- [x] Nuevo `sistema/historial.rs`: hasta 100 entradas en `%LOCALAPPDATA%\Pulzeh-historial.tsv` con fecha UTC, acción, resultado, estado anterior/posterior, duración real en ms y marca de reversible. Carga, guardado, limpieza, exportación CSV/JSON con escapado y validación de ruta absoluta.
+- [x] Registro automático de limpieza (duración real del trabajo), diagnóstico/vaciado DNS (duración real), impulso de RAM (duración real), prueba de velocidad (duración real de WinHTTP), prioridad y eficiencia (activar y restaurar) y cambios/restauración de inicio. Tarjeta en Preferencias con exportación CSV/JSON y vaciado.
+
+## FASE 18 — Almacenamiento avanzado y duplicados ✅
+- [x] `sistema/utilidades.rs`: reparto de bytes por tipo y por carpeta de primer nivel (12 mayores), además de archivos grandes.
+- [x] Interfaz de Almacenamiento con treemap proporcional por tipo y lista de carpetas con más peso.
+- [x] Nuevo `sistema/duplicados.rs`: detección exacta por tamaño, prefijo de 64 KiB con huella FNV-1a, confirmación byte a byte y presupuesto de 256 MiB; enlaces duros separados con `CreateFileW` + `GetFileInformationByHandle`; límites 120 000 entradas / 8 000 candidatos / 15 s, pila 64, omisión de enlaces, puntos de unión, offline y sistema, exclusión de vacíos y cancelación. Nunca borra archivos. Tarjeta en Almacenamiento con hasta 50 grupos, recuento de enlaces duros/omitidos y «Ver carpeta». Pruebas con archivos temporales propios (idénticos, prefijo distinto, enlaces duros, cancelación y raíz inexistente).
+
+## FASE 19 — Red ampliada y prueba de velocidad ✅
+- [x] `sistema/red.rs`: `MuestraIcmp` con 6 intentos, pérdida porcentual y jitter (diferencia media absoluta entre RTT consecutivos); `AdaptadorDetallado` con IPv4, IPv6, puerta de enlace, DNS, MTU, MAC, estado, tipo y velocidad negociada mediante `GetAdaptersAddresses` bajo demanda (hasta 128 adaptadores).
+- [x] Interfaz de Reparar DNS y red con lectura explícita de adaptadores y aviso de los datos mostrados.
+- [x] Nuevo `sistema/velocidad.rs`: prueba WinHTTP nativa a `speed.cloudflare.com` (HTTPS sin proxy, timeouts 5/5/10/15 s, `GET /__down?bytes=5000000`, `POST /__up` de 1 MB) con handles RAII y resultado honesto si falla una mitad. Botón explícito con aviso de consumo de datos; es el único servicio externo. Prueba unitaria de formato del resumen; no se ha ejecutado de extremo a extremo en las pruebas automáticas.
+
+## FASE 20 — Detalle de proceso y arranque medido ✅
+- [x] `sistema/procesos.rs`: `DetalleProceso` ampliado con ruta, firma (`WinVerifyTrust` en caché local, sin red), prioridad, hilos (ToolHelp), handles, memoria privada/trabajo (`K32GetProcessMemoryInfo`) y tiempo de CPU. `tiempo_desde_arranque_ms` mide desde la creación real del proceso con `GetProcessTimes`.
+- [x] Ficha de Procesos con firma, prioridad, hilos, handles, memoria y tiempo de CPU; Preferencias muestra el tiempo real del primer fotograma. Pruebas del detalle del propio proceso y del tiempo de arranque.
+
+## FASE 21 — Inicio reversible ✅
+- [x] `sistema/inicio.rs`: inventario con estado `StartupApproved` (incluida la clave `Run32` para 32 bits). Solo las entradas de usuario en `HKCU\...\Run` son editables; validación de nombre, comprobación de existencia, respaldo del valor original en `%LOCALAPPDATA%\Pulzeh-inicio-respaldo.tsv`, deshabilitar con byte 3 y habilitar borrando el valor; restauración completa que elimina el respaldo solo si no hubo errores. Las entradas del equipo y carpetas Startup siguen siendo de solo lectura.
+- [x] Interfaz con confirmación por cambio y confirmación de restauración; estado del respaldo cacheado en `Utilidades`; registro en historial con duración real. Pruebas de interpretación de bytes, nombres inválidos y rechazo de entradas inexistentes sin tocar el registro.
+
+## FASE 22 — Batería, seguridad de solo lectura y asistente ✅
+- [x] Serie de batería de la sesión en `Centro` (solo portátiles, máximo 240 cambios de porcentaje/estado, muestreo cada 5 s) y tarjeta en Preferencias con estado actual, mínimo, máximo y barras.
+- [x] Nuevo `sistema/seguridad.rs`: diagnóstico defensivo de solo lectura de servicios `WinDefend`/`mpssvc`, protección en tiempo real, exclusiones de Defender, firewall por perfiles y UAC; nunca modifica protecciones ni consulta terceros por COM. Tarjeta en Preferencias con origen de cada dato y «No disponible» cuando Windows lo protege. Pruebas de lectura, servicio inexistente y valor inexistente.
+- [x] Asistente con palabras clave ampliadas (red/velocidad/jitter/pérdida, duplicados/inicio, energía/perfil, prioridad/eficiencia, seguridad/Defender/firewall/UAC) y orientación a la herramienta correspondiente. Se añadió `%SystemRoot%` validado para `cleanmgr.exe`.
+
+## FASE 23 — Pulido, verificación y entrega ampliada ✅
+- [x] Pulido: validación de ruta absoluta en exportación del historial, respaldo de inicio cacheado, duraciones reales en todas las acciones registradas, pruebas adicionales de prefijo distinto y perfiles.
+- [x] Cadena completa superada: `cargo fmt --check`, `cargo check --locked`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` (51 superadas, 1 ignorada `auxiliar_ram`, 0 fallidas), `cargo audit` (0 vulnerabilidades, 10 avisos transitivos documentados) y `cargo build --release --locked`.
+- [x] Capturas actualizadas en `docs/capturas/` (5 PNG) con la interfaz ampliada y medición final de 10 ciclos con `LOCALAPPDATA` temporal; resultados reales en `RENDIMIENTO.md` y `PRUEBAS.md`.
+- [x] Documentación actualizada (`README.md`, `ARQUITECTURA.md`, `FUNCIONALIDADES.md`, `SEGURIDAD.md`, `PRUEBAS.md`, `RENDIMIENTO.md`, `REGISTRO_DE_CAMBIOS.md` y este plan) y commits locales en español, sin publicar en GitHub.
+
+## Informe de traspaso (estado al cerrar el alcance ampliado)
+- Versión `2.0.0`, rama `main`, todos los cambios del alcance ampliado confirmados en commits locales en español; nada publicado en GitHub.
+- Binario release final medido: `target/release/PULZEH.exe` con 5 192 192 bytes (compilado con `--locked`); base 1.0.0: 6 711 296 bytes.
+- Pruebas: 52 atributos `#[test]`; ejecución normal «51 passed; 0 failed; 1 ignored» más la línea adicional «1 passed; 51 filtered out» del subproceso `auxiliar_ram`. `cargo audit`: 0 vulnerabilidades y 10 avisos transitivos permitidos y documentados.
+- Mediciones finales de 10 ciclos en `RENDIMIENTO.md` (1 674 muestras, archivos temporales `ampliado_ciclo1..10.csv` fuera del repositorio, con `LOCALAPPDATA` temporal aislado): Hardware PULZEH 0,22 %, SYS 2,0 % / máx 10,9 %, EXT 0,85 % / máx 5,86 %, WS 114,1 MB, Priv 100,0 MB, 19 hilos, 420 handles, sin procesos auxiliares nuevos en Hardware (un `conhost` ajeno en Inicio del ciclo 7); VueltaInicio 0,97 % y TrasCambios 0,94 %; batería 44 % → 41 % «Descargando». En la fase Inicio la ventana estuvo enfocada en nueve ciclos (animación a 20 FPS ≈ 1 %), por lo que no es comparable con el reposo sin foco de la referencia previa.
+- Verificación funcional realizada sin tocar datos personales: pruebas unitarias con archivos temporales propios, lectura real de inicio/seguridad/red/detalle de proceso, capturas con `LOCALAPPDATA` temporal y ejecutable release medido. La prueba de velocidad contra `speed.cloudflare.com` y los cambios reales de inicio en el registro del usuario NO se ejecutaron durante la verificación (la primera por privacidad/consumo de datos y los segundos para no alterar el sistema sin confirmación); están cubiertos por pruebas unitarias de formato/validación y por revisión de código.
+- Limitaciones honestas: temperaturas de CPU/GPU y SMART dependen del firmware/Windows; los perfiles solo afectan a PULZEH; la seguridad no consulta terceros por COM; la gestión de inicio solo abarca `HKCU\...\Run`; los duplicados son de solo lectura y con límites; la prueba de velocidad mide un único instante y no se ejecutó en la verificación; el historial se limita a 100 entradas y puede vaciarse; el respaldo de inicio permanece hasta restaurar.
+- Comandos de verificación: `cargo fmt --check`, `cargo check --locked`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `cargo audit`, `cargo build --release --locked`.
+
 ## Limitaciones conocidas
 - No hay sensores de CPU/GPU reales expuestos por ACPI en esta máquina (`MSAcpi_ThermalZoneTemperature` devuelve 0 filas). No se instalan controladores de terceros.
 - Las temperaturas/estado SMART dependen del firmware y de lo que Windows exponga por IOCTL.

@@ -214,8 +214,8 @@ fn descargar(bytes: usize) -> Result<(usize, f64), String> {
         }
     }
     let segundos = inicio.elapsed().as_secs_f64();
-    if total == 0 || segundos <= 0.0 {
-        return Err("sin datos medibles".into());
+    if total != bytes || segundos <= 0.0 {
+        return Err("transferencia incompleta o sin duración medible".into());
     }
     Ok((total, segundos))
 }

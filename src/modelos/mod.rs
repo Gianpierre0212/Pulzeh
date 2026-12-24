@@ -11,6 +11,8 @@ pub struct Centro {
     /// Ruta del ejecutable cacheada solo para el proceso seleccionado.
     pub ruta_seleccionada: Option<(u32, u64, Option<String>)>,
     /// Hilos, handles, prioridad, memoria y firma cacheados para el detalle.
+    pub detalle_rx:
+        Option<std::sync::mpsc::Receiver<(u32, u64, crate::sistema::procesos::DetalleProceso)>>,
     pub detalle_seleccionado: Option<(u32, u64, crate::sistema::procesos::DetalleProceso)>,
     /// Último estado de batería consultado (solo se rellena en portátiles).
     pub bateria: Option<crate::sistema::energia::Bateria>,

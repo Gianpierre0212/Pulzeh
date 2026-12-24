@@ -182,7 +182,7 @@ pub fn mostrar(
                 );
                 let p = ui.painter();
                 p.rect_filled(r, 13., color_superficie_suave());
-                let color = if centro.ahorro {
+                let color = if centro.perfil.intervalo_segundos(centro.ahorro) > 1 {
                     color_ambar()
                 } else {
                     color_acento()
@@ -193,14 +193,18 @@ pub fn mostrar(
                 p.text(
                     punto + egui::vec2(13., 0.),
                     egui::Align2::LEFT_CENTER,
-                    if centro.ahorro { "Ahorro" } else { "En vivo" },
+                    if centro.perfil.intervalo_segundos(centro.ahorro) > 1 {
+                        "Ahorro"
+                    } else {
+                        "En vivo"
+                    },
                     egui::FontId::proportional(15.),
                     color,
                 );
                 p.text(
                     r.right_top() + egui::vec2(-12., 19.),
                     egui::Align2::RIGHT_CENTER,
-                    if centro.ahorro {
+                    if centro.perfil.intervalo_segundos(centro.ahorro) > 1 {
                         "Cada 3 s"
                     } else {
                         "Cada 1 s"
@@ -1521,14 +1525,33 @@ fn mostrar_pantalla_procesos(
                     p.duracion / 60,
                     p.padre.map_or_else(|| "—".into(), |v| v.to_string())
                 ));
-                // El detalle se consulta una sola vez al abrir la ficha, no en cada muestra.
-                if !matches!(
-                    &centro.detalle_seleccionado,
-                    Some((cpid, cinicio, _)) if *cpid == pid && *cinicio == inicio
-                ) {
-                    let d = crate::sistema::procesos::detalle(pid);
-                    centro.ruta_seleccionada = Some((pid, inicio, d.ruta.clone()));
-                    centro.detalle_seleccionado = Some((pid, inicio, d));
+                if let Some(rx) = &centro.detalle_rx {
+                    match rx.try_recv() {
+                        Ok((id, fecha, d)) => {
+                            centro.detalle_rx = None;
+                            if (id, fecha) == (pid, inicio) {
+                                centro.ruta_seleccionada = Some((pid, inicio, d.ruta.clone()));
+                                centro.detalle_seleccionado = Some((pid, inicio, d));
+                            }
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            centro.detalle_rx = None;
+                        }
+                        Err(_) => {}
+                    }
+                }
+                if !matches!(centro.detalle_seleccionado,Some((id,fecha,_)) if (id,fecha)==(pid,inicio))
+                {
+                    centro.ruta_seleccionada = None;
+                    centro.detalle_seleccionado = None;
+                    if centro.detalle_rx.is_none() {
+                        centro.detalle_rx = Some(crate::sistema::trabajos::ejecutar(move || {
+                            (pid, inicio, crate::sistema::procesos::detalle(pid))
+                        }));
+                    }
+                    ui.weak("Consultando firma y recursos…");
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(120));
                 }
                 match &centro.ruta_seleccionada {
                     Some((_, _, Some(ruta))) => {
@@ -2417,6 +2440,12 @@ fn diagnostico(
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(titular("Historial de acciones", 19.));
+            if let Some(e) = &c.historial.error {
+                ui.colored_label(
+                    super::estilos::color_coral(),
+                    format!("No se guardó el historial. {e}"),
+                );
+            }
             ui.weak("Se guarda en %LOCALAPPDATA%\\Pulzeh-historial.tsv · máximo 100 entradas");
         });
         ui.horizontal_wrapped(|ui| {

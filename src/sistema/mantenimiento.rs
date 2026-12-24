@@ -179,7 +179,7 @@ pub struct Tareas {
     pub red: Option<Receiver<String>>,
     pub diagnostico: String,
     pub sensores: Vec<super::sensores::Sensor>,
-    pub consulta: Option<Receiver<Vec<super::sensores::Sensor>>>,
+    pub consulta: bool,
     pub hora: Option<Instant>,
     pub objetivo: Option<(u32, u64)>,
     pub memoria: String,
@@ -273,13 +273,24 @@ impl Tareas {
             )
         }));
     }
-    pub fn actualizar(&mut self, termico: bool) -> bool {
+    pub fn actualizar(&mut self, historial: &mut super::historial::Historial) -> bool {
         if let Some(v) = recibir(&mut self.impulso) {
             self.resultado_impulso = v;
             self.duracion_impulso_ms = self
                 .inicio_impulso
                 .take()
                 .map_or(0, |t| t.elapsed().as_millis() as u64);
+            if self.resultado_impulso.is_empty() {
+                self.resultado_impulso = "Tarea interrumpida".into();
+            }
+            historial.registrar(
+                "Impulso de RAM",
+                &self.resultado_impulso,
+                "",
+                "",
+                self.duracion_impulso_ms,
+                false,
+            );
         }
         if let Some(v) = recibir(&mut self.red) {
             self.diagnostico = v;
@@ -287,25 +298,34 @@ impl Tareas {
                 .inicio_red
                 .take()
                 .map_or(0, |t| t.elapsed().as_millis() as u64);
-        }
-        if let Some(v) = recibir(&mut self.consulta) {
-            self.sensores = v;
-            self.hora = Some(Instant::now());
+            if self.diagnostico.is_empty() {
+                self.diagnostico = "Tarea interrumpida".into();
+            }
+            historial.registrar(
+                "Diagnóstico de red",
+                &self.diagnostico,
+                "",
+                "",
+                self.duracion_red_ms,
+                false,
+            );
         }
         if let Some(v) = recibir(&mut self.adaptadores_rx) {
             self.adaptadores = v;
         }
         if let Some(v) = recibir(&mut self.velocidad) {
+            historial.registrar(
+                "Prueba de velocidad",
+                &v.resumen(),
+                "",
+                "",
+                v.duracion_ms,
+                false,
+            );
             self.resultado_velocidad = v;
         }
         if let Some(v) = recibir(&mut self.seguridad_rx) {
             self.estados_seguridad = v;
-        }
-        if termico
-            && self.consulta.is_none()
-            && self.hora.is_none_or(|t| t.elapsed().as_secs() >= 15)
-        {
-            self.consulta = Some(ejecutar(super::sensores::leer));
         }
         if let Some(v) = recibir(&mut self.borrando) {
             self.informe = v;
@@ -313,6 +333,18 @@ impl Tareas {
                 .inicio_limpieza
                 .take()
                 .map_or(0, |t| t.elapsed().as_millis() as u64);
+            if self.informe.is_empty() {
+                self.informe = "Tarea interrumpida".into();
+            }
+            historial.registrar(
+                "Limpieza de archivos",
+                &self.informe,
+                "",
+                "",
+                self.duracion_limpieza_ms,
+                false,
+            );
+
             return true;
         }
         false
@@ -474,6 +506,19 @@ pub fn recortar(pid: u32, inicio: u64) -> Option<(u64, Option<u64>)> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    #[test]
+    fn historial_recibe_dos_resultados_iguales_sin_duplicar() {
+        let mut t = Tareas::default();
+        let mut h = super::super::historial::Historial::default();
+        for _ in 0..2 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            t.impulso = Some(rx);
+            tx.send("mismo resultado".into()).unwrap();
+            t.actualizar(&mut h);
+            t.actualizar(&mut h);
+        }
+        assert_eq!(h.entradas.len(), 2);
+    }
     #[test]
     fn categorias_respetan_su_directorio() {
         for origen in [Origen::Volcados, Origen::DirectX, Origen::Informes] {

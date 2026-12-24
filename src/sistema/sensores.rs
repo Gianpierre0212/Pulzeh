@@ -16,9 +16,9 @@ pub struct Sensor {
 }
 
 /// Devuelve las lecturas disponibles con su origen.
-pub fn leer() -> Vec<Sensor> {
+pub fn leer(discos: &[hardware::DiscoFisico]) -> Vec<Sensor> {
     let mut salida = Vec::new();
-    for disco in hardware::discos_fisicos() {
+    for disco in discos {
         if let Some(temp) = disco.temperatura_c {
             salida.push(Sensor {
                 origen: "Almacenamiento",

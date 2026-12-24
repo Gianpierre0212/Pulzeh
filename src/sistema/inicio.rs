@@ -83,7 +83,7 @@ fn cadena_valor(clave: HKEY, nombre: *const u16) -> Option<String> {
     (!texto.is_empty()).then_some(texto)
 }
 
-fn valor_binario(raiz: HKEY, ruta: &str, nombre: &str) -> Option<Vec<u8>> {
+fn valor_binario(raiz: HKEY, ruta: &str, nombre: &str) -> Result<Option<Vec<u8>>, String> {
     let ruta_w = ancho(ruta);
     let nombre_w = ancho(nombre);
     let mut clave: HKEY = std::ptr::null_mut();
@@ -98,7 +98,11 @@ fn valor_binario(raiz: HKEY, ruta: &str, nombre: &str) -> Option<Vec<u8>> {
         )
     };
     if abierta != 0 || clave.is_null() {
-        return None;
+        return if abierta == 2 {
+            Ok(None)
+        } else {
+            Err("No se puede leer la aprobación".into())
+        };
     }
     let mut tipo = 0u32;
     let mut bytes = 0u32;
@@ -124,9 +128,15 @@ fn valor_binario(raiz: HKEY, ruta: &str, nombre: &str) -> Option<Vec<u8>> {
                 &mut bytes,
             )
         };
-        (leido == 0 && tipo == REG_BINARY).then_some(datos)
+        if leido == 0 && tipo == REG_BINARY && bytes as usize == datos.len() {
+            Ok(Some(datos))
+        } else {
+            Err("Error al leer aprobación".into())
+        }
+    } else if consulta == 2 {
+        Ok(None)
     } else {
-        None
+        Err("Aprobación no reconocida".into())
     };
     unsafe { RegCloseKey(clave) };
     resultado
@@ -144,7 +154,10 @@ pub fn estado_aprobacion(datos: Option<&[u8]>) -> &'static str {
 
 /// Comprueba que un nombre de valor sea razonable antes de escribir el registro.
 pub fn nombre_valido(nombre: &str) -> bool {
-    !nombre.is_empty() && nombre.len() <= 256 && !nombre.contains('\0') && nombre.trim() == nombre
+    !nombre.is_empty()
+        && nombre.len() <= 256
+        && !nombre.chars().any(char::is_control)
+        && nombre.trim() == nombre
 }
 
 fn leer_run(
@@ -193,8 +206,13 @@ fn leer_run(
         if let Some(comando) = cadena_valor(clave, nombre.as_ptr()) {
             let aprobacion = valor_binario(raiz, ruta_aprobados, &nombre_valor);
             salida.push(AppInicio {
-                estado: estado_aprobacion(aprobacion.as_deref()),
-                editable: editable && nombre_valido(&nombre_valor),
+                estado: aprobacion
+                    .as_ref()
+                    .map_or("No disponible", |v| estado_aprobacion(v.as_deref())),
+                editable: editable
+                    && aprobacion.is_ok()
+                    && nombre_valido(&nombre_valor)
+                    && permitida(&nombre_valor, &comando),
                 valor_registro: Some(nombre_valor.clone()),
                 nombre: nombre_valor,
                 comando,
@@ -287,59 +305,109 @@ fn ruta_respaldo() -> Option<PathBuf> {
         .then(|| base.join("Pulzeh-inicio-respaldo.tsv"))
 }
 
-fn leer_respaldo() -> HashMap<String, Option<Vec<u8>>> {
-    let mut mapa = HashMap::new();
-    let Some(ruta) = ruta_respaldo() else {
-        return mapa;
+fn permitida(nombre: &str, comando: &str) -> bool {
+    let texto = format!("{nombre} {comando}").to_lowercase();
+    !comando.trim().is_empty()
+        && !comando.chars().any(char::is_control)
+        && ![
+            "defender",
+            "security",
+            "antivirus",
+            "kaspersky",
+            "avast",
+            "eset",
+            "bitdefender",
+            "mcafee",
+            "malwarebytes",
+            "crowdstrike",
+            "sophos",
+            "system32",
+            "windows\\",
+            "sentinel",
+            "norton",
+        ]
+        .iter()
+        .any(|s| texto.contains(s))
+}
+#[derive(Clone)]
+struct Copia {
+    original: Option<Vec<u8>>,
+    comando: String,
+    aplicado: Option<Vec<u8>>,
+}
+type Copias = HashMap<String, Copia>;
+fn decodificar(s: &str) -> Result<Option<Vec<u8>>, String> {
+    if s == "-" {
+        return Ok(None);
+    }
+    if s.is_empty() || !s.is_ascii() || !s.len().is_multiple_of(2) || s.len() > 256 {
+        return Err("Datos de inicio dañados".into());
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+fn leer_respaldo() -> Result<Copias, String> {
+    let ruta = ruta_respaldo().ok_or("Perfil local no disponible")?;
+    let mut mapa = Copias::new();
+    let texto = match std::fs::read_to_string(ruta) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(mapa),
+        Err(e) => return Err(e.to_string()),
     };
-    let Ok(texto) = std::fs::read_to_string(ruta) else {
-        return mapa;
-    };
-    for linea in texto.lines().take(MAX_ENTRADAS) {
-        let Some((nombre, hex)) = linea.split_once('\t') else {
-            continue;
+    for linea in texto.lines() {
+        let campos: Vec<_> = linea.split('\t').collect();
+        let [nombre, original, aplicado, comando] = campos[..] else {
+            return Err("Respaldo anterior sin identidad verificable. Se conserva intacto. Revisa el inicio en Windows.".into());
         };
-        if !nombre_valido(nombre) {
-            continue;
+        if !nombre_valido(nombre) || !permitida(nombre, comando) || mapa.contains_key(nombre) {
+            return Err("Respaldo de inicio no válido".into());
         }
-        let valor = if hex == "-" {
-            None
-        } else if hex.len() % 2 == 0 && hex.len() <= 256 {
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
-                .collect::<Option<Vec<u8>>>();
-            match bytes {
-                Some(v) => Some(v),
-                None => continue,
-            }
-        } else {
-            continue;
-        };
-        mapa.insert(nombre.to_owned(), valor);
-    }
-    mapa
-}
-
-fn guardar_respaldo(mapa: &HashMap<String, Option<Vec<u8>>>) -> Result<(), String> {
-    let ruta = ruta_respaldo().ok_or("No se encontró LOCALAPPDATA para el respaldo.")?;
-    let mut texto = String::new();
-    for (nombre, valor) in mapa {
-        let hex = valor.as_ref().map_or_else(
-            || "-".to_owned(),
-            |bytes| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        mapa.insert(
+            nombre.to_string(),
+            Copia {
+                original: decodificar(original)?,
+                aplicado: decodificar(aplicado)?,
+                comando: comando.to_owned(),
+            },
         );
-        use std::fmt::Write as _;
-        let _ = writeln!(texto, "{nombre}\t{hex}");
     }
-    std::fs::write(ruta, texto).map_err(|e| format!("No se pudo guardar el respaldo: {e}"))
+    Ok(mapa)
 }
-
-/// Indica si hay cambios de inicio pendientes de restaurar.
+fn guardar_respaldo(mapa: &Copias) -> Result<(), String> {
+    use std::io::Write;
+    let ruta = ruta_respaldo().ok_or("Perfil no disponible")?;
+    let temporal = ruta.with_extension(format!("{}.tmp", std::process::id()));
+    let mut archivo = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporal)
+        .map_err(|e| e.to_string())?;
+    let hex = |v: &Option<Vec<u8>>| {
+        v.as_ref().map_or_else(
+            || "-".into(),
+            |bytes| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+        )
+    };
+    for (nombre, c) in mapa {
+        writeln!(
+            archivo,
+            "{nombre}\t{}\t{}\t{}",
+            hex(&c.original),
+            hex(&c.aplicado),
+            c.comando
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    archivo.sync_all().map_err(|e| e.to_string())?;
+    drop(archivo);
+    std::fs::rename(temporal, ruta).map_err(|e| e.to_string())
+}
 pub fn hay_respaldo() -> bool {
-    !leer_respaldo().is_empty()
+    ruta_respaldo().is_some_and(|ruta| ruta.exists())
 }
-
 fn abrir_aprobados() -> Result<HKEY, String> {
     let ruta_w = ancho(RUTA_APROBADOS);
     let mut clave: HKEY = std::ptr::null_mut();
@@ -387,7 +455,7 @@ fn escribir_valor(clave: HKEY, nombre: &str, valor: Option<&[u8]>) -> Result<(),
     Ok(())
 }
 
-fn existe_en_run_usuario(nombre: &str) -> bool {
+fn comando_actual(nombre: &str) -> Option<String> {
     let ruta_w = ancho(RUTA_RUN_USUARIO);
     let nombre_w = ancho(nombre);
     let mut clave: HKEY = std::ptr::null_mut();
@@ -402,9 +470,9 @@ fn existe_en_run_usuario(nombre: &str) -> bool {
         )
     };
     if abierta != 0 || clave.is_null() {
-        return false;
+        return None;
     }
-    let existe = cadena_valor(clave, nombre_w.as_ptr()).is_some();
+    let existe = cadena_valor(clave, nombre_w.as_ptr());
     // SAFETY: `clave` se abrió correctamente en esta función.
     unsafe { RegCloseKey(clave) };
     existe
@@ -414,18 +482,35 @@ fn existe_en_run_usuario(nombre: &str) -> bool {
 ///
 /// Antes de escribir comprueba que la entrada siga existiendo, guarda el
 /// estado original y nunca toca entradas del equipo ni archivos del menú Inicio.
-pub fn alternar_usuario(nombre: &str, habilitar: bool) -> Result<String, String> {
+pub fn alternar_usuario(nombre: &str, habilitar: bool, comando: &str) -> Result<String, String> {
     if !nombre_valido(nombre) {
         return Err("Entrada de inicio no válida.".into());
     }
-    if !existe_en_run_usuario(nombre) {
-        return Err("La entrada ya no existe en HKCU\\Run.".into());
+    if !permitida(nombre, comando) || comando_actual(nombre).as_deref() != Some(comando) {
+        return Err("Aplicación protegida o modificada. Actualiza la lista.".into());
     }
-    let mut respaldo = leer_respaldo();
-    let original = valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre);
-    respaldo
-        .entry(nombre.to_owned())
-        .or_insert_with(|| original.clone());
+    let mut respaldo = leer_respaldo()?;
+    let actual = valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre)?;
+    if let Some(v) = actual.as_ref()
+        && !matches!(v.first(), Some(2 | 3 | 6 | 7))
+    {
+        return Err("Estado no reconocido".into());
+    }
+    let copia = respaldo.entry(nombre.into()).or_insert_with(|| Copia {
+        original: actual.clone(),
+        aplicado: actual.clone(),
+        comando: comando.into(),
+    });
+    if copia.comando != comando || copia.aplicado != actual {
+        return Err("El estado cambió fuera de PULZEH".into());
+    }
+    copia.aplicado = if habilitar {
+        None
+    } else {
+        let mut b = vec![0; 12];
+        b[0] = 3;
+        Some(b)
+    };
     guardar_respaldo(&respaldo)?;
     let clave = abrir_aprobados()?;
     let resultado = if habilitar {
@@ -445,7 +530,7 @@ pub fn alternar_usuario(nombre: &str, habilitar: bool) -> Result<String, String>
 
 /// Restaura todos los estados originales guardados en el respaldo.
 pub fn restaurar_respaldo() -> Result<String, String> {
-    let respaldo = leer_respaldo();
+    let respaldo = leer_respaldo()?;
     if respaldo.is_empty() {
         return Err("No hay cambios de inicio que restaurar.".into());
     }
@@ -453,7 +538,20 @@ pub fn restaurar_respaldo() -> Result<String, String> {
     let mut restauradas = 0usize;
     let mut errores = Vec::new();
     for (nombre, valor) in &respaldo {
-        match escribir_valor(clave, nombre, valor.as_deref()) {
+        let actual = valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre);
+        if comando_actual(nombre).as_ref() != Some(&valor.comando) || actual.is_err() {
+            errores.push(format!("{nombre} cambió o no está disponible"));
+            continue;
+        }
+        if actual.as_ref().ok() == Some(&valor.original) {
+            restauradas += 1;
+            continue;
+        }
+        if actual.as_ref().ok() != Some(&valor.aplicado) {
+            errores.push(format!("{nombre} fue modificado externamente"));
+            continue;
+        }
+        match escribir_valor(clave, nombre, valor.original.as_deref()) {
             Ok(()) => restauradas += 1,
             Err(e) => errores.push(format!("{nombre}: {e}")),
         }
@@ -461,7 +559,7 @@ pub fn restaurar_respaldo() -> Result<String, String> {
     unsafe { RegCloseKey(clave) };
     if errores.is_empty() {
         let ruta = ruta_respaldo().ok_or("No se encontró LOCALAPPDATA.")?;
-        let _ = std::fs::remove_file(ruta);
+        std::fs::remove_file(ruta).map_err(|e| e.to_string())?;
         Ok(format!(
             "{restauradas} entrada(s) de inicio restauradas al estado original."
         ))
@@ -507,13 +605,20 @@ mod pruebas {
     }
 
     #[test]
+    fn respaldo_estricto() {
+        assert_eq!(decodificar("0300").unwrap(), Some(vec![3, 0]));
+        assert!(decodificar("aéz").is_err());
+        assert!(!permitida("Windows Security", "x.exe"));
+        assert!(!nombre_valido("a\tb"));
+    }
+    #[test]
     fn rechaza_nombres_invalidos_sin_tocar_registro() {
         assert!(!nombre_valido(""));
         assert!(!nombre_valido(" con espacio"));
         assert!(!nombre_valido("a\0b"));
         assert!(!nombre_valido(&"x".repeat(300)));
         assert!(nombre_valido("AppUsuario"));
-        assert!(alternar_usuario("", true).is_err());
-        assert!(alternar_usuario("Pulzeh-entrada-inexistente-xyz", false).is_err());
+        assert!(alternar_usuario("", true, "").is_err());
+        assert!(alternar_usuario("Pulzeh-entrada-inexistente-xyz", false, "").is_err());
     }
 }

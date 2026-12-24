@@ -386,7 +386,7 @@ pub fn muestrear_icmp(ipv4: [u8; 4], cantidad: u8) -> MuestraIcmp {
     // respuesta tiene el tamaño que espera IcmpSendEcho y vive hasta la llamada.
     unsafe {
         let handle = IcmpCreateFile();
-        if handle.is_null() {
+        if handle.is_null() || handle == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
             return muestra;
         }
         let datos = [0u8; 16];

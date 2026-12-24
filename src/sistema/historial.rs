@@ -23,6 +23,7 @@ pub struct EntradaHistorial {
 
 #[derive(Default)]
 pub struct Historial {
+    pub error: Option<String>,
     pub entradas: std::collections::VecDeque<EntradaHistorial>,
 }
 
@@ -175,12 +176,16 @@ impl Historial {
             reversible,
         });
         self.entradas.truncate(MAX_ENTRADAS);
-        let _ = self.guardar();
+        if !cfg!(test) {
+            self.error = self.guardar().err();
+        }
     }
 
     pub fn limpiar(&mut self) {
         self.entradas.clear();
-        let _ = self.guardar();
+        if !cfg!(test) {
+            self.error = self.guardar().err();
+        }
     }
 
     pub fn a_csv(&self) -> String {

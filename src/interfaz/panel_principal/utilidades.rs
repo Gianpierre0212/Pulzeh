@@ -493,7 +493,7 @@ pub(super) fn caja(
                     "{} entradas detectadas. Solo las entradas de usuario en HKCU\\Run pueden activarse o desactivarse aquí; el resto se administra en Configuración de Windows.",
                     lista.len()
                 ));
-                let mut cambio: Option<(String, bool)> = None;
+                let mut cambio: Option<(String, bool, String)> = None;
                 egui::ScrollArea::vertical()
                     .id_salt("apps_inicio")
                     .max_height(280.)
@@ -519,7 +519,11 @@ pub(super) fn caja(
                                             },
                                         );
                                         if ui.button("Confirmar").clicked() {
-                                            cambio = Some((valor.clone(), deshabilitada));
+                                            cambio = Some((
+                                                valor.clone(),
+                                                deshabilitada,
+                                                app.comando.clone(),
+                                            ));
                                         }
                                         if ui.button("Cancelar").clicked() {
                                             u.inicio_confirmar = None;
@@ -546,9 +550,9 @@ pub(super) fn caja(
                             ui.add_space(4.);
                         }
                     });
-                if let Some((valor, habilitar)) = cambio {
+                if let Some((valor, habilitar, comando)) = cambio {
                     let inicio = std::time::Instant::now();
-                    match crate::sistema::inicio::alternar_usuario(&valor, habilitar) {
+                    match crate::sistema::inicio::alternar_usuario(&valor, habilitar, &comando) {
                         Ok(mensaje) => {
                             historial.registrar(
                                 if habilitar {

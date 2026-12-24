@@ -875,7 +875,7 @@ fn contenido_herramienta(
             ui.label(titular("Prueba de velocidad y latencia", 16.));
             ui.colored_label(
                 color_secundario(),
-                "Al pulsar se descargan 5 MB y se suben 1 MB a speed.cloudflare.com (servicio externo). Es la única prueba que envía datos fuera del equipo.",
+                "Al pulsar se descargan 5 MB y se suben 1 MB a speed.cloudflare.com (servicio externo). El diagnóstico DNS, TCP e ICMP también contacta con servidores externos.",
             );
             ui.add_enabled_ui(a.tareas.velocidad.is_none(), |ui| {
                 if ui.button("Iniciar prueba de velocidad").clicked() {
@@ -1042,7 +1042,7 @@ pub(super) fn sensores(ui: &mut Ui, t: &Tareas) {
                 });
             });
     }
-    if t.consulta.is_some() {
+    if t.consulta {
         ui.weak("Consultando sensores del sistema…");
     } else if total == 0 {
         ui.label("No disponible: Windows no expone la temperatura de CPU o GPU por APIs nativas en este equipo.");

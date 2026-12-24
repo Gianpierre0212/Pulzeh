@@ -29,7 +29,7 @@ fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool
         let mut critico = 1;
         // SAFETY: el handle permite consulta y `critico` es una variable local.
         let consultado = unsafe { IsProcessCritical(proceso, &mut critico) } != 0;
-        if consultado && critico != 0 {
+        if !consultado || critico != 0 {
             return false;
         }
     }
@@ -95,7 +95,7 @@ pub struct Eficiencia {
     proceso: HANDLE,
     pub pid: u32,
     pub nombre: String,
-    anterior: u32,
+    anterior: PROCESS_POWER_THROTTLING_STATE,
 }
 
 impl Eficiencia {
@@ -120,7 +120,7 @@ impl Eficiencia {
             }
             let mut previo = PROCESS_POWER_THROTTLING_STATE {
                 Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                ControlMask: 0,
                 StateMask: 0,
             };
             let consultado = GetProcessInformation(
@@ -129,10 +129,14 @@ impl Eficiencia {
                 (&mut previo as *mut PROCESS_POWER_THROTTLING_STATE).cast::<c_void>(),
                 size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
             ) != 0;
+            if !consultado {
+                CloseHandle(proceso);
+                return Err("No se puede preservar el estado energético original".into());
+            }
             let estado = PROCESS_POWER_THROTTLING_STATE {
                 Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-                StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                ControlMask: previo.ControlMask | PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                StateMask: previo.StateMask | PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
             };
             if SetProcessInformation(
                 proceso,
@@ -150,21 +154,13 @@ impl Eficiencia {
                 proceso,
                 pid,
                 nombre,
-                anterior: if consultado {
-                    previo.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-                } else {
-                    0
-                },
+                anterior: previo,
             })
         }
     }
 
     pub fn restaurar(&self) -> bool {
-        let estado = PROCESS_POWER_THROTTLING_STATE {
-            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            StateMask: self.anterior,
-        };
+        let estado = self.anterior;
         // SAFETY: el handle pertenece a este proceso y se mantiene abierto.
         unsafe {
             SetProcessInformation(
@@ -173,6 +169,21 @@ impl Eficiencia {
                 (&estado as *const PROCESS_POWER_THROTTLING_STATE).cast::<c_void>(),
                 size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
             ) != 0
+                && {
+                    let mut lectura = PROCESS_POWER_THROTTLING_STATE {
+                        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                        ControlMask: 0,
+                        StateMask: 0,
+                    };
+                    GetProcessInformation(
+                        self.proceso,
+                        ProcessPowerThrottling,
+                        (&mut lectura as *mut PROCESS_POWER_THROTTLING_STATE).cast(),
+                        size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+                    ) != 0
+                        && lectura.ControlMask == estado.ControlMask
+                        && ((lectura.StateMask ^ estado.StateMask) & estado.ControlMask) == 0
+                }
         }
     }
 }

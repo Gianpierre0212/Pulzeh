@@ -6,17 +6,17 @@
 //! trabajos del mismo tipo, por lo que la cola no crece sin control.
 use std::sync::{
     Arc, Mutex, OnceLock,
-    mpsc::{self, Receiver, Sender},
+    mpsc::{self, Receiver, SyncSender},
 };
 
 type Trabajo = Box<dyn FnOnce() + Send + 'static>;
 
 const TRABAJADORES: usize = 3;
 
-fn cola() -> &'static Sender<Trabajo> {
-    static COLA: OnceLock<Sender<Trabajo>> = OnceLock::new();
+fn cola() -> &'static SyncSender<Trabajo> {
+    static COLA: OnceLock<SyncSender<Trabajo>> = OnceLock::new();
     COLA.get_or_init(|| {
-        let (enviar, recibir) = mpsc::channel::<Trabajo>();
+        let (enviar, recibir) = mpsc::sync_channel::<Trabajo>(48);
         let recibir = Arc::new(Mutex::new(recibir));
         for indice in 0..TRABAJADORES {
             let recibir = Arc::clone(&recibir);
@@ -47,7 +47,7 @@ pub fn ejecutar<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Re
     let trabajo = Box::new(move || {
         let _ = enviar.send(f());
     });
-    if cola().send(trabajo).is_err() {
+    if cola().try_send(trabajo).is_err() {
         // Solo ocurriría si todos los trabajadores terminaron; el canal queda
         // desconectado y quien espera el resultado lo trata como interrupción.
         let (enviar, recibir) = mpsc::channel();

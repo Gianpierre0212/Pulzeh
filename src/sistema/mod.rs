@@ -1,4 +1,6 @@
 pub mod cpu;
+
+pub mod duplicados;
 pub mod memoria;
 pub mod red;
 
@@ -10,9 +12,15 @@ pub mod energia;
 
 pub mod hardware;
 
+pub mod historial;
+
 pub mod inicio;
 
 pub mod mantenimiento;
+
+pub mod perfiles;
+
+pub mod seguridad;
 
 pub mod sensores;
 
@@ -23,3 +31,5 @@ pub mod muestreo;
 pub mod procesos;
 
 pub mod utilidades;
+
+pub mod velocidad;

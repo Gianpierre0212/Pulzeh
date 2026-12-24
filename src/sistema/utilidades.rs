@@ -27,6 +27,16 @@ pub struct Utilidades {
     cancelar: Arc<AtomicBool>,
     pub inicio: Option<Vec<super::inicio::AppInicio>>,
     inicio_rx: Option<std::sync::mpsc::Receiver<Vec<super::inicio::AppInicio>>>,
+    pub dup_carpeta: usize,
+    pub duplicados: Option<super::duplicados::InformeDuplicados>,
+    pub dup_mensaje: String,
+    pub dup_rx:
+        Option<std::sync::mpsc::Receiver<Result<super::duplicados::InformeDuplicados, String>>>,
+    dup_cancel: Arc<AtomicBool>,
+    pub inicio_confirmar: Option<String>,
+    pub inicio_restaurar_confirmar: bool,
+    pub inicio_respaldo: bool,
+    pub inicio_mensaje: String,
 }
 pub const TIPOS_ARCHIVO: [&str; 8] = [
     "Documentos",
@@ -42,6 +52,7 @@ pub const TIPOS_ARCHIVO: [&str; 8] = [
 #[derive(Default)]
 pub struct Informe {
     pub grandes: Vec<(u64, PathBuf)>,
+    pub carpetas: Vec<(String, u64)>,
     pub encontrados: usize,
     pub omitidos: usize,
     pub parcial: bool,
@@ -81,6 +92,29 @@ impl Utilidades {
     }
     pub fn detener(&self) {
         self.cancelar.store(true, Ordering::Relaxed);
+        self.dup_cancel.store(true, Ordering::Relaxed);
+    }
+    pub fn duplicados_ocupado(&self) -> bool {
+        self.dup_rx.is_some()
+    }
+    pub fn iniciar_duplicados(&mut self) {
+        if self.duplicados_ocupado() {
+            return;
+        }
+        self.duplicados = None;
+        self.dup_mensaje.clear();
+        let Some(perfil) = std::env::var_os("USERPROFILE") else {
+            self.dup_mensaje = "No se encontró el perfil local.".into();
+            return;
+        };
+        let ruta = PathBuf::from(perfil).join(CARPETAS[self.dup_carpeta].1);
+        self.dup_cancel = Arc::new(AtomicBool::new(false));
+        let cancelar = self.dup_cancel.clone();
+        let rx = super::trabajos::ejecutar(move || super::duplicados::buscar(&ruta, &cancelar));
+        self.dup_rx = Some(rx);
+    }
+    pub fn detener_duplicados(&self) {
+        self.dup_cancel.store(true, Ordering::Relaxed);
     }
     pub fn iniciar(&mut self, mb: u64) {
         if self.ocupado() {
@@ -110,6 +144,23 @@ impl Utilidades {
                 Err(_) => self.mensaje = "Análisis interrumpido".into(),
             }
         }
+        if let Some(rx) = &self.dup_rx {
+            match rx.try_recv() {
+                Ok(Ok(datos)) => {
+                    self.duplicados = Some(datos);
+                    self.dup_rx = None;
+                }
+                Ok(Err(e)) => {
+                    self.dup_mensaje = e;
+                    self.dup_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.dup_mensaje = "Análisis de duplicados interrumpido.".into();
+                    self.dup_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(rx) = &self.inicio_rx {
             match rx.try_recv() {
                 Ok(lista) => {
@@ -128,6 +179,7 @@ impl Utilidades {
         if self.inicio.is_some() || self.inicio_rx.is_some() {
             return;
         }
+        self.inicio_respaldo = super::inicio::hay_respaldo();
         self.inicio_rx = Some(super::trabajos::ejecutar(super::inicio::leer));
     }
 }
@@ -150,10 +202,12 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
     let mut cola = BinaryHeap::new();
     let mut i = Informe::default();
     let mut vistos = 0;
+    let mut subcarpetas: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
     if !fs::symlink_metadata(&raiz).is_ok_and(|m| m.is_dir() && local(&m)) {
         return Err(format!("Carpeta local no disponible: {}", raiz.display()));
     }
-    let mut pila = vec![fs::read_dir(raiz).map_err(|e| e.to_string())?];
+    let mut pila =
+        vec![fs::read_dir(&raiz).map_err(|e| format!("No se pudo leer la carpeta: {e}"))?];
     while let Some(dir) = pila.last_mut() {
         if cancelar.load(Ordering::Relaxed)
             || vistos >= 100_000
@@ -187,6 +241,17 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
             i.archivos += 1;
             i.bytes_totales = i.bytes_totales.saturating_add(m.len());
             let ruta = e.path();
+            let carpeta = match ruta.strip_prefix(&raiz) {
+                Ok(rel) if rel.components().count() == 1 => "(archivos sueltos)".to_owned(),
+                Ok(rel) => rel
+                    .components()
+                    .next()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "(otros)".into()),
+                Err(_) => "(otros)".into(),
+            };
+            let total_carpeta = subcarpetas.entry(carpeta).or_default();
+            *total_carpeta = total_carpeta.saturating_add(m.len());
             i.por_tipo[clase_archivo(&ruta)] =
                 i.por_tipo[clase_archivo(&ruta)].saturating_add(m.len());
             if m.len() >= minimo {
@@ -199,8 +264,13 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
         }
     }
     i.grandes = cola.into_sorted_vec().into_iter().map(|x| x.0).collect();
+    i.carpetas = subcarpetas.into_iter().collect();
+    i.carpetas
+        .sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    i.carpetas.truncate(12);
     Ok(i)
 }
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

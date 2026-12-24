@@ -360,45 +360,267 @@ fn clasificar_interfaz(nombre: &str) -> &'static str {
     }
 }
 
-/// Latencia ICMP real (ms) mediante `IcmpSendEcho`. Devuelve `None` si el
-/// destino no responde o un firewall bloquea ICMP; nunca estima el valor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MuestraIcmp {
+    pub enviados: u32,
+    pub recibidos: u32,
+    pub rtts: Vec<u32>,
+}
+
+impl MuestraIcmp {
+    pub fn perdida_porcentaje(&self) -> Option<f64> {
+        (self.enviados > 0)
+            .then(|| (self.enviados - self.recibidos) as f64 / self.enviados as f64 * 100.)
+    }
+}
+
+/// Envía varias solicitudes ICMP reales para calcular pérdida y jitter.
 #[cfg(windows)]
-pub fn latencia_icmp(ipv4: [u8; 4]) -> Option<u32> {
+pub fn muestrear_icmp(ipv4: [u8; 4], cantidad: u8) -> MuestraIcmp {
     use std::ffi::c_void;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         ICMP_ECHO_REPLY, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho,
     };
-    // SAFETY: el handle ICMP se crea y se cierra en esta función; el búfer de
+    let mut muestra = MuestraIcmp::default();
+    // SAFETY: el handle ICMP se crea y se cierra en esta función; cada búfer de
     // respuesta tiene el tamaño que espera IcmpSendEcho y vive hasta la llamada.
     unsafe {
         let handle = IcmpCreateFile();
         if handle.is_null() {
-            return None;
+            return muestra;
         }
         let datos = [0u8; 16];
-        let mut respuesta = [0u8; 128];
-        let recibidos = IcmpSendEcho(
-            handle,
-            u32::from_ne_bytes(ipv4),
-            datos.as_ptr().cast::<c_void>(),
-            datos.len() as u16,
-            std::ptr::null(),
-            respuesta.as_mut_ptr().cast::<c_void>(),
-            respuesta.len() as u32,
-            1_000,
-        );
-        IcmpCloseHandle(handle);
-        if recibidos == 0 {
-            return None;
+        for _ in 0..cantidad.clamp(1, 20) {
+            let mut respuesta = [0u8; 128];
+            muestra.enviados += 1;
+            let recibidos = IcmpSendEcho(
+                handle,
+                u32::from_ne_bytes(ipv4),
+                datos.as_ptr().cast::<c_void>(),
+                datos.len() as u16,
+                std::ptr::null(),
+                respuesta.as_mut_ptr().cast::<c_void>(),
+                respuesta.len() as u32,
+                1_000,
+            );
+            if recibidos > 0 {
+                let eco = std::ptr::read_unaligned(respuesta.as_ptr().cast::<ICMP_ECHO_REPLY>());
+                if eco.Status == 0 {
+                    muestra.recibidos += 1;
+                    muestra.rtts.push(eco.RoundTripTime);
+                }
+            }
         }
-        let eco = std::ptr::read_unaligned(respuesta.as_ptr().cast::<ICMP_ECHO_REPLY>());
-        (eco.Status == 0).then_some(eco.RoundTripTime)
+        IcmpCloseHandle(handle);
+    }
+    muestra
+}
+
+#[cfg(not(windows))]
+pub fn muestrear_icmp(_ipv4: [u8; 4], _cantidad: u8) -> MuestraIcmp {
+    MuestraIcmp::default()
+}
+
+/// Jitter en ms como diferencia media absoluta entre muestras consecutivas.
+pub fn jitter_ms(rtts: &[u32]) -> Option<f64> {
+    if rtts.len() < 2 {
+        return None;
+    }
+    let suma: u64 = rtts
+        .windows(2)
+        .map(|par| u64::from(par[0].abs_diff(par[1])))
+        .sum();
+    Some(suma as f64 / (rtts.len() - 1) as f64)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdaptadorDetallado {
+    pub nombre: String,
+    pub descripcion: String,
+    pub estado: &'static str,
+    pub tipo: &'static str,
+    pub ipv4: Vec<String>,
+    pub ipv6: Vec<String>,
+    pub puertas_enlace: Vec<String>,
+    pub dns: Vec<String>,
+    pub velocidad_bps: u64,
+    pub mtu: u32,
+    pub mac: String,
+}
+
+#[cfg(windows)]
+unsafe fn ip_de_sockaddr(
+    sa: *const windows_sys::Win32::Networking::WinSock::SOCKADDR,
+) -> Option<std::net::IpAddr> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR_IN, SOCKADDR_IN6};
+    if sa.is_null() {
+        return None;
+    }
+    // SAFETY: el llamador garantiza que el puntero apunta a una estructura
+    // sockaddr válida devuelta por GetAdaptersAddresses durante esta llamada.
+    unsafe {
+        match (*sa).sa_family {
+            AF_INET => {
+                let sin = &*sa.cast::<SOCKADDR_IN>();
+                Some(IpAddr::V4(Ipv4Addr::from(
+                    sin.sin_addr.S_un.S_addr.to_ne_bytes(),
+                )))
+            }
+            AF_INET6 => {
+                let sin6 = &*sa.cast::<SOCKADDR_IN6>();
+                Some(IpAddr::V6(Ipv6Addr::from(sin6.sin6_addr.u.Byte)))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Lee direcciones IP, puerta de enlace, DNS, MTU y velocidad negociada con
+/// `GetAdaptersAddresses`. Solo se llama bajo demanda.
+#[cfg(windows)]
+pub fn adaptadores_detallados() -> Vec<AdaptadorDetallado> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST,
+        GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    };
+    let banderas = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+    let mut tam = 16_384u32;
+    let mut buffer: Vec<u64> = Vec::new();
+    let mut exito = false;
+    for _ in 0..3 {
+        buffer.resize((tam as usize).div_ceil(8), 0);
+        // SAFETY: el búfer está alineado y tiene al menos `tam` bytes; la API
+        // escribe las estructuras y actualiza `tam` si necesita más espacio.
+        let estado = unsafe {
+            GetAdaptersAddresses(
+                0,
+                banderas,
+                std::ptr::null(),
+                buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>(),
+                &mut tam,
+            )
+        };
+        if estado == 0 {
+            exito = true;
+            break;
+        }
+        if estado != 111 {
+            // ERROR_BUFFER_OVERFLOW
+            break;
+        }
+        if tam > 8 * 1024 * 1024 {
+            break;
+        }
+    }
+    if !exito {
+        return Vec::new();
+    }
+    let mut salida = Vec::new();
+    let mut actual = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    let mut cantidad = 0usize;
+    // SAFETY: GetAdaptersAddresses devolvió una lista enlazada válida dentro de
+    // `buffer`; las estructuras anidadas viven mientras no se libera y vivan.
+    unsafe {
+        while !actual.is_null() && cantidad < 128 {
+            cantidad += 1;
+            let a = &*actual;
+            let mut datos = AdaptadorDetallado {
+                nombre: convertir_utf16_ptr(a.FriendlyName),
+                descripcion: convertir_utf16_ptr(a.Description),
+                estado: if a.OperStatus
+                    == windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp
+                {
+                    "Activo"
+                } else {
+                    "Desconectado o no disponible"
+                },
+                tipo: match a.IfType {
+                    6 => "Ethernet",
+                    71 => "Wi-Fi",
+                    24 => "Loopback",
+                    131 => "Túnel",
+                    _ => "Otro adaptador",
+                },
+                ipv4: Vec::new(),
+                ipv6: Vec::new(),
+                puertas_enlace: Vec::new(),
+                dns: Vec::new(),
+                velocidad_bps: a.ReceiveLinkSpeed,
+                mtu: a.Mtu,
+                mac: a.PhysicalAddress[..(a.PhysicalAddressLength.min(8) as usize)]
+                    .iter()
+                    .map(|b| format!("{b:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(":"),
+            };
+            let mut u = a.FirstUnicastAddress;
+            let mut guardia = 0;
+            while !u.is_null() && guardia < 64 {
+                guardia += 1;
+                if let Some(ip) = ip_de_sockaddr((*u).Address.lpSockaddr) {
+                    match ip {
+                        std::net::IpAddr::V4(v) => datos.ipv4.push(v.to_string()),
+                        std::net::IpAddr::V6(v) => {
+                            if !v.is_unicast_link_local() || datos.ipv6.len() < 4 {
+                                datos.ipv6.push(v.to_string());
+                            }
+                        }
+                    }
+                }
+                u = (*u).Next;
+            }
+            let mut d = a.FirstDnsServerAddress;
+            let mut guardia = 0;
+            while !d.is_null() && guardia < 16 {
+                guardia += 1;
+                if let Some(ip) = ip_de_sockaddr((*d).Address.lpSockaddr) {
+                    datos.dns.push(ip.to_string());
+                }
+                d = (*d).Next;
+            }
+            let mut g = a.FirstGatewayAddress;
+            let mut guardia = 0;
+            while !g.is_null() && guardia < 16 {
+                guardia += 1;
+                if let Some(ip) = ip_de_sockaddr((*g).Address.lpSockaddr) {
+                    datos.puertas_enlace.push(ip.to_string());
+                }
+                g = (*g).Next;
+            }
+            if !datos.nombre.is_empty() {
+                salida.push(datos);
+            }
+            actual = a.Next;
+        }
+    }
+    salida.sort_by(|a, b| {
+        (a.tipo != "Ethernet" && a.tipo != "Wi-Fi")
+            .cmp(&(b.tipo != "Ethernet" && b.tipo != "Wi-Fi"))
+            .then_with(|| a.nombre.cmp(&b.nombre))
+    });
+    salida
+}
+
+#[cfg(windows)]
+unsafe fn convertir_utf16_ptr(ptr: *const u16) -> String {
+    if ptr.is_null() {
+        return String::new();
+    }
+    let mut n = 0usize;
+    // SAFETY: el puntero procede de GetAdaptersAddresses y apunta a una cadena
+    // UTF-16 terminada en cero dentro del búfer vivo durante la llamada.
+    unsafe {
+        while n < 1024 && *ptr.add(n) != 0 {
+            n += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, n))
     }
 }
 
 #[cfg(not(windows))]
-pub fn latencia_icmp(_ipv4: [u8; 4]) -> Option<u32> {
-    None
+pub fn adaptadores_detallados() -> Vec<AdaptadorDetallado> {
+    Vec::new()
 }
 
 /// Calcula tasas de transferencia a partir de dos lecturas y el tiempo transcurrido.
@@ -463,6 +685,20 @@ mod pruebas {
             detalles_interfaces: vec![interfaz("Ethernet", recibidos)],
             conexiones_tcp: Vec::new(),
         }
+    }
+
+    #[test]
+    fn jitter_y_perdida_se_calculan_con_muestras() {
+        assert_eq!(jitter_ms(&[]), None);
+        assert_eq!(jitter_ms(&[4]), None);
+        assert_eq!(jitter_ms(&[10, 14, 12, 15]), Some((4. + 2. + 3.) / 3.));
+        let m = MuestraIcmp {
+            enviados: 4,
+            recibidos: 1,
+            rtts: vec![12],
+        };
+        assert_eq!(m.perdida_porcentaje(), Some(75.));
+        assert_eq!(MuestraIcmp::default().perdida_porcentaje(), None);
     }
 
     #[test]

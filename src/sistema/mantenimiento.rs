@@ -183,6 +183,18 @@ pub struct Tareas {
     pub hora: Option<Instant>,
     pub objetivo: Option<(u32, u64)>,
     pub memoria: String,
+    pub adaptadores: Vec<super::red::AdaptadorDetallado>,
+    pub adaptadores_rx: Option<Receiver<Vec<super::red::AdaptadorDetallado>>>,
+    pub velocidad: Option<Receiver<super::velocidad::ResultadoVelocidad>>,
+    pub resultado_velocidad: super::velocidad::ResultadoVelocidad,
+    pub estados_seguridad: Vec<super::seguridad::EstadoSeguridad>,
+    pub seguridad_rx: Option<Receiver<Vec<super::seguridad::EstadoSeguridad>>>,
+    pub duracion_impulso_ms: u64,
+    pub duracion_red_ms: u64,
+    pub duracion_limpieza_ms: u64,
+    inicio_impulso: Option<Instant>,
+    inicio_red: Option<Instant>,
+    inicio_limpieza: Option<Instant>,
 }
 
 use super::trabajos::ejecutar;
@@ -204,6 +216,7 @@ impl Tareas {
         }
         let objetivos = std::mem::take(&mut self.seleccion);
         self.resultado_impulso.clear();
+        self.inicio_impulso = Some(Instant::now());
         self.impulso = Some(ejecutar(move || {
             let mut equipo = sysinfo::System::new();
             equipo.refresh_memory();
@@ -239,6 +252,7 @@ impl Tareas {
             return;
         }
         self.confirmar = false;
+        self.inicio_limpieza = Some(Instant::now());
         self.borrando = Some(ejecutar(move || {
             let bases = Origen::TODOS.map(|o| (o, o.raiz()));
             let mut cantidad = 0;
@@ -262,13 +276,30 @@ impl Tareas {
     pub fn actualizar(&mut self, termico: bool) -> bool {
         if let Some(v) = recibir(&mut self.impulso) {
             self.resultado_impulso = v;
+            self.duracion_impulso_ms = self
+                .inicio_impulso
+                .take()
+                .map_or(0, |t| t.elapsed().as_millis() as u64);
         }
         if let Some(v) = recibir(&mut self.red) {
             self.diagnostico = v;
+            self.duracion_red_ms = self
+                .inicio_red
+                .take()
+                .map_or(0, |t| t.elapsed().as_millis() as u64);
         }
         if let Some(v) = recibir(&mut self.consulta) {
             self.sensores = v;
             self.hora = Some(Instant::now());
+        }
+        if let Some(v) = recibir(&mut self.adaptadores_rx) {
+            self.adaptadores = v;
+        }
+        if let Some(v) = recibir(&mut self.velocidad) {
+            self.resultado_velocidad = v;
+        }
+        if let Some(v) = recibir(&mut self.seguridad_rx) {
+            self.estados_seguridad = v;
         }
         if termico
             && self.consulta.is_none()
@@ -278,14 +309,38 @@ impl Tareas {
         }
         if let Some(v) = recibir(&mut self.borrando) {
             self.informe = v;
+            self.duracion_limpieza_ms = self
+                .inicio_limpieza
+                .take()
+                .map_or(0, |t| t.elapsed().as_millis() as u64);
             return true;
         }
         false
+    }
+    pub fn cargar_detalle_red(&mut self) {
+        if self.adaptadores_rx.is_some() {
+            return;
+        }
+        self.adaptadores_rx = Some(ejecutar(super::red::adaptadores_detallados));
+    }
+    pub fn cargar_seguridad(&mut self) {
+        if self.seguridad_rx.is_some() {
+            return;
+        }
+        self.seguridad_rx = Some(ejecutar(super::seguridad::leer));
+    }
+    pub fn probar_velocidad(&mut self) {
+        if self.velocidad.is_some() {
+            return;
+        }
+        self.resultado_velocidad = Default::default();
+        self.velocidad = Some(ejecutar(super::velocidad::probar));
     }
     pub fn conexion(&mut self, limpiar: bool) {
         if self.red.is_some() {
             return;
         }
+        self.inicio_red = Some(Instant::now());
         self.red = Some(ejecutar(move || {
             let antes = probar_conexion();
             if !limpiar {
@@ -331,10 +386,23 @@ fn probar_conexion() -> String {
             break;
         }
     }
-    let icmp = super::red::latencia_icmp([1, 1, 1, 1]).map_or_else(
-        || "ICMP a 1.1.1.1: sin respuesta (puede estar bloqueado por el firewall)".into(),
-        |ms| format!("ICMP a 1.1.1.1: {ms} ms"),
-    );
+    let muestra = super::red::muestrear_icmp([1, 1, 1, 1], 6);
+    let icmp = match (muestra.recibidos, muestra.perdida_porcentaje()) {
+        (0, Some(perdida)) => format!(
+            "ICMP a 1.1.1.1: sin respuesta en 6 intentos (pérdida {perdida:.0}%; puede estar bloqueado por el firewall)"
+        ),
+        (_, Some(perdida)) if !muestra.rtts.is_empty() => {
+            let media =
+                muestra.rtts.iter().map(|v| f64::from(*v)).sum::<f64>() / muestra.rtts.len() as f64;
+            let jitter = super::red::jitter_ms(&muestra.rtts)
+                .map_or_else(|| "sin jitter".into(), |j| format!("jitter {j:.1} ms"));
+            format!(
+                "ICMP a 1.1.1.1: {} de {} respuestas · media {media:.1} ms · {jitter} · pérdida {perdida:.1}%",
+                muestra.recibidos, muestra.enviados
+            )
+        }
+        _ => "ICMP a 1.1.1.1: sin medición disponible".into(),
+    };
     match tcp {
         Some((ip, ms)) => format!(
             "DNS www.microsoft.com → {primera_ip} en {dns} ms\nConexión TCP a Microsoft ({ip}:443) en {ms} ms\n{icmp}"

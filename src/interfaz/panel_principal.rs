@@ -291,6 +291,7 @@ pub fn mostrar(
                                         )
                                     });
                                     ui.add_space(12.);
+                                    internet::local(ui, centro, estadisticas_red);
                                     mostrar_tarjeta_red(ui, estadisticas_red, centro);
                                 }
                                 Vista::Espacio => {
@@ -373,6 +374,7 @@ pub fn mostrar(
 }
 
 mod inicio;
+mod internet;
 mod optimizacion;
 mod utilidades;
 use inicio::{inicio, titular};
@@ -1038,7 +1040,7 @@ fn mostrar_hardware(
     memoria_total_gb: f32,
     discos: &sysinfo::Disks,
     discos_fisicos: &[crate::sistema::hardware::DiscoFisico],
-    centro: &crate::modelos::Centro,
+    centro: &mut crate::modelos::Centro,
 ) {
     mostrar_cabecera(ui, "Hardware", "Información detectada del equipo", None);
     ui.add_space(ESPACIADO_SECCION);
@@ -1292,7 +1294,10 @@ fn mostrar_hardware(
         }
     }
     ui.add_space(ESPACIADO_SECCION);
-    tarjeta(ui, |ui| inicio::sensores(ui, &centro.asistente.tareas));
+    tarjeta(ui, |ui| {
+        inicio::sensores(ui, &centro.asistente.tareas);
+        inicio::leer_externos(ui, &mut centro.asistente.tareas);
+    });
 }
 
 fn tarjeta_detalle(
@@ -1705,6 +1710,44 @@ fn mostrar_pantalla_procesos(
                         }
                     },
                 );
+                if let Some(uso) = centro.gpu_pid.get(&pid) {
+                    ui.label(format!("GPU · motor más ocupado del PID {uso:.1}%"));
+                }
+                ui.label(format!(
+                    "E/S desde la muestra anterior · Lectura {}   ·   Escritura {}",
+                    formatear_bytes(p.lectura),
+                    formatear_bytes(p.escritura)
+                ));
+                if crate::sistema::inicio::permitida(
+                    &p.nombre.to_string_lossy(),
+                    &p.nombre.to_string_lossy(),
+                ) && crate::sistema::mantenimiento::misma_sesion(pid)
+                {
+                    if centro.cerrar == Some((pid, inicio)) {
+                        ui.weak("Guarda tus cambios. Se solicitará cerrar una ventana visible del programa sin forzar su salida.");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Confirmar solicitud de cierre").clicked() {
+                                centro.cerrar = None;
+                                centro.ajuste =
+                                    crate::sistema::rendimiento::solicitar_cierre(pid, inicio)
+                                        .unwrap_or_else(|e| e);
+                                centro.historial.registrar(
+                                    "Solicitud de cierre",
+                                    &centro.ajuste,
+                                    "",
+                                    "",
+                                    0,
+                                    false,
+                                );
+                            }
+                            if ui.button("Cancelar").clicked() {
+                                centro.cerrar = None;
+                            }
+                        });
+                    } else if ui.button("Solicitar cierre normal…").clicked() {
+                        centro.cerrar = Some((pid, inicio));
+                    }
+                }
                 inicio::memoria(ui, &mut centro.asistente.tareas, p);
                 ui.label(&centro.asistente.tareas.memoria);
                 if centro.prioridad.is_none() {

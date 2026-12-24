@@ -1,6 +1,6 @@
 //! Búsqueda de archivos duplicados por contenido real.
 //!
-//! Solo lee metadatos y contenido; nunca borra ni mueve archivos. Los enlaces
+//! El análisis solo lee. El borrado individual requiere confirmación y una comparación nueva. Los enlaces
 //! duros al mismo archivo físico se cuentan aparte y no se muestran como
 //! duplicados. Los grupos se confirman comparando byte a byte, sin depender
 //! únicamente de un hash.
@@ -114,6 +114,9 @@ fn huella(datos: &[u8]) -> u64 {
 fn contenido_igual(a: &Path, b: &Path, cancelar: &AtomicBool, inicio: Instant) -> Option<bool> {
     let fa = File::open(a).ok()?;
     let fb = File::open(b).ok()?;
+    comparar(&fa, &fb, cancelar, inicio)
+}
+fn comparar(fa: &File, fb: &File, cancelar: &AtomicBool, inicio: Instant) -> Option<bool> {
     let mut ra = BufReader::with_capacity(64 * 1024, fa);
     let mut rb = BufReader::with_capacity(64 * 1024, fb);
     let mut ba = [0u8; 64 * 1024];
@@ -293,17 +296,114 @@ pub fn buscar(raiz: &Path, cancelar: &AtomicBool) -> Result<InformeDuplicados, S
     Ok(informe)
 }
 
+/// Verifica ambos archivos con handles exclusivos, protege la copia y borra solo por handle.
+pub fn quitar(raiz: &Path, conservar: &Path, quitar: &Path, tamano: u64) -> Result<(), String> {
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::*};
+    if !matches!(raiz.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+        || !fs::symlink_metadata(raiz).is_ok_and(|m| local(&m) && m.is_dir())
+    {
+        return Err("Carpeta no local o modificada".into());
+    }
+    let base = fs::canonicalize(raiz).map_err(|e| e.to_string())?;
+    let abrir = |ruta: &Path, borrar: bool| -> Result<File, String> {
+        let relativa = ruta.strip_prefix(raiz).map_err(|_| "Fuera del análisis")?;
+        if !relativa
+            .components()
+            .all(|v| matches!(v, std::path::Component::Normal(_)))
+        {
+            return Err("Ruta no válida".into());
+        }
+        let mut camino = raiz.to_owned();
+        for parte in relativa.components() {
+            camino.push(parte);
+            if !fs::symlink_metadata(&camino).is_ok_and(|m| local(&m)) {
+                return Err("Enlace o archivo no local".into());
+            }
+        }
+        let f = fs::OpenOptions::new()
+            .read(true)
+            .access_mode(GENERIC_READ | if borrar { DELETE } else { 0 })
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(ruta)
+            .map_err(|e| e.to_string())?;
+        let m = f.metadata().map_err(|e| e.to_string())?;
+        if !m.is_file() || !local(&m) || m.len() != tamano || m.permissions().readonly() {
+            return Err("El archivo cambió o está protegido".into());
+        }
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        let mut real = vec![0u16; 32768];
+        // SAFETY: archivo abierto, salida local, longitud comprobada antes de leerla.
+        unsafe {
+            let h = f.as_raw_handle();
+            let n = GetFinalPathNameByHandleW(h, real.as_mut_ptr(), real.len() as u32, 0) as usize;
+            if n == 0
+                || n >= real.len()
+                || std::ffi::OsString::from_wide(&real[..n]) != base.join(relativa)
+                || GetFileInformationByHandle(h, &mut info) == 0
+                || info.nNumberOfLinks != 1
+            {
+                return Err("Identidad o ruta no verificable".into());
+            }
+        }
+        Ok(f)
+    };
+    let original = abrir(conservar, false)?;
+    let copia = abrir(quitar, true)?;
+    if comparar(&original, &copia, &AtomicBool::new(false), Instant::now()) != Some(true) {
+        return Err("El contenido ya no coincide o no se pudo comprobar".into());
+    }
+    let borrar = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: se usa el mismo handle exclusivo comparado, con la otra copia todavía protegida.
+    if unsafe {
+        SetFileInformationByHandle(
+            copia.as_raw_handle(),
+            FileDispositionInfo,
+            (&raw const borrar).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    drop(copia);
+    drop(original);
+    Ok(())
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
 
     fn carpeta(nombre: &str) -> PathBuf {
-        let ruta = std::env::temp_dir().join(format!("pulzeh-dup-{nombre}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&ruta);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let ruta = std::env::temp_dir().join(format!(
+            "pulzeh-dup-{nombre}-{}-{nonce}",
+            std::process::id()
+        ));
         fs::create_dir(&ruta).unwrap();
         ruta
     }
 
+    #[test]
+    fn conserva_original_y_rechaza_cambio() {
+        let raiz = carpeta("verificacion");
+        let a = raiz.join("a");
+        let b = raiz.join("b");
+        fs::write(&a, b"uno").unwrap();
+        fs::write(&b, b"dos").unwrap();
+        assert!(quitar(&raiz, &a, &b, 3).is_err());
+        assert!(b.exists());
+        fs::write(&b, b"uno").unwrap();
+        quitar(&raiz, &a, &b, 3).unwrap();
+        assert!(a.exists() && !b.exists());
+        fs::remove_file(a).unwrap();
+        fs::remove_dir(raiz).unwrap();
+    }
     #[test]
     fn detecta_identicos_y_separa_distintos() {
         let raiz = carpeta("contenido");

@@ -81,6 +81,7 @@ pub struct Pedido {
     pub disco: bool,
     pub procesos: bool,
     pub tcp: bool,
+    pub trafico: bool,
 }
 pub struct Muestra {
     pub datos: Lectura,
@@ -100,6 +101,7 @@ impl Monitor {
         std::thread::spawn(move || {
             let mut procesos = System::new();
             let mut con_procesos = false;
+            let mut contador = super::conectividad::Contador::default();
             // Los volúmenes se refrescan reutilizando la lista y solo cuando la
             // interfaz lo pide (como máximo cada 10 s en Hardware o Almacenamiento).
             let mut discos = Disks::new_with_refreshed_list();
@@ -135,7 +137,13 @@ impl Monitor {
                 red::enriquecer_desde_windows(&mut red);
                 red::aplicar_resumen_fisico(&mut red);
                 if pedido.tcp {
-                    red.conexiones_tcp = red::leer_conexiones_por_aplicacion(&procesos);
+                    red.conexiones_tcp =
+                        red::leer_conexiones_por_aplicacion(&procesos, pedido.trafico);
+                }
+                if pedido.trafico {
+                    contador.medir(&mut red.conexiones_tcp, &procesos, hora);
+                } else {
+                    contador = Default::default();
                 }
                 if enviar
                     .send(Muestra {

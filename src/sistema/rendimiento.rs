@@ -6,6 +6,17 @@ use windows_sys::Win32::{
     System::{Performance::*, Threading::*},
 };
 
+// Verificamos la ruta del mismo proceso que se va a cambiar, sin confiar en la fila de la interfaz.
+pub(super) fn ruta_permitida(proceso: HANDLE) -> bool {
+    let mut ruta = [0u16; 1024];
+    let mut longitud = ruta.len() as u32;
+    // SAFETY: el identificador sigue abierto y el tamaño de salida coincide con el búfer.
+    if unsafe { QueryFullProcessImageNameW(proceso, 0, ruta.as_mut_ptr(), &mut longitud) } == 0 {
+        return false;
+    }
+    String::from_utf16(&ruta[..longitud as usize]).is_ok_and(|r| super::inicio::permitida("", &r))
+}
+
 fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool {
     let mut creacion = FILETIME::default();
     let mut salida = FILETIME::default();
@@ -29,7 +40,7 @@ fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool
         let mut critico = 1;
         // SAFETY: el handle permite consulta y `critico` es una variable local.
         let consultado = unsafe { IsProcessCritical(proceso, &mut critico) } != 0;
-        if !consultado || critico != 0 {
+        if !consultado || critico != 0 || !ruta_permitida(proceso) {
             return false;
         }
     }
@@ -198,6 +209,60 @@ impl Drop for Eficiencia {
     }
 }
 
+/// Solicita el cierre de una ventana normal sin terminar el proceso.
+pub fn solicitar_cierre(pid: u32, inicio: u64) -> Result<String, String> {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::*,
+    };
+    struct Objetivo {
+        pid: u32,
+        enviado: bool,
+    }
+    unsafe extern "system" fn ventana(hwnd: HWND, dato: LPARAM) -> i32 {
+        // SAFETY: EnumWindows invoca este callback de forma síncrona sobre el objetivo vivo.
+        unsafe {
+            let o = &mut *(dato as *mut Objetivo);
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == o.pid
+                && IsWindowVisible(hwnd) != 0
+                && GetWindow(hwnd, GW_OWNER).is_null()
+                && GetWindowTextLengthW(hwnd) > 0
+            {
+                o.enviado = PostMessageW(hwnd, WM_CLOSE, 0, 0) != 0;
+                return 0;
+            }
+        }
+        1
+    }
+    if !super::mantenimiento::misma_sesion(pid) {
+        return Err("Selecciona otra aplicación de tu sesión".into());
+    }
+    let mut objetivo = Objetivo {
+        pid,
+        enviado: false,
+    };
+    // SAFETY: mantenemos el handle abierto mientras se verifica y se enumera. Solo se envía WM_CLOSE.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return Err("Windows denegó la consulta".into());
+        }
+        if proceso_valido(h, inicio, true) {
+            EnumWindows(Some(ventana), (&raw mut objetivo) as isize);
+        }
+        CloseHandle(h);
+    }
+    if objetivo.enviado {
+        Ok(format!(
+            "Solicitud enviada al PID {pid}. La aplicación puede pedir confirmación."
+        ))
+    } else {
+        Err("Proceso protegido, modificado o sin ventana disponible".into())
+    }
+}
+
 /// Windows registra una instancia por proceso y motor. Sumamos por motor físico.
 struct Consulta(PDH_HQUERY);
 impl Drop for Consulta {
@@ -211,8 +276,13 @@ impl Drop for Consulta {
 
 /// Vigilancia de GPU en segundo plano. `pausar` evita consultar PDH cuando la
 /// ventana está minimizada o la pantalla visible no muestra el motor gráfico.
+#[derive(Default)]
+pub struct LecturaGpu {
+    pub maximo: Option<f32>,
+    pub por_pid: std::collections::HashMap<u32, f32>,
+}
 pub struct VigilanciaGpu {
-    pub recibir: std::sync::mpsc::Receiver<Option<f32>>,
+    pub recibir: std::sync::mpsc::Receiver<Option<LecturaGpu>>,
     pub pausar: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -242,10 +312,15 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
         }
         PdhCollectQueryData(consulta.0);
         let mut memoria = Vec::<u64>::new();
+        let mut pausa = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
             if bandera.load(Ordering::Relaxed) {
-                // Al reanudar se descarta el intervalo pausado para no mezclar muestras.
+                pausa = true;
+                continue;
+            }
+            if pausa {
+                pausa = false;
                 PdhCollectQueryData(consulta.0);
                 continue;
             }
@@ -254,7 +329,10 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
             } else {
                 None
             };
-            if tx.send(valor).is_err() {
+            if matches!(
+                tx.try_send(valor),
+                Err(std::sync::mpsc::TrySendError::Disconnected(_))
+            ) {
                 break;
             }
         }
@@ -265,7 +343,7 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
     }
 }
 
-fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<f32> {
+fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<LecturaGpu> {
     let (mut bytes, mut cantidad) = (0, 0);
     // SAFETY: PDH escribe registros y cadenas en un único bloque alineado en
     // `memoria`, cuyo tamaño se consultó antes con PDH_MORE_DATA y se respeta.
@@ -294,6 +372,7 @@ fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<f32> {
             return None;
         }
         let mut motores = std::collections::HashMap::new();
+        let mut lectura = LecturaGpu::default();
         for fila in std::slice::from_raw_parts(puntero, cantidad as usize) {
             if fila.FmtValue.CStatus > 1 || fila.szName.is_null() {
                 continue;
@@ -307,14 +386,22 @@ fn leer_motor(contador: PDH_HCOUNTER, memoria: &mut Vec<u64>) -> Option<f32> {
                 largo += 1;
             }
             let nombre = String::from_utf16_lossy(std::slice::from_raw_parts(fila.szName, largo));
-            if let Some((_, id)) = nombre.split_once("_luid_") {
+            if let Some((prefijo, id)) = nombre.split_once("_luid_") {
+                if let Some(pid) = prefijo
+                    .strip_prefix("pid_")
+                    .and_then(|n| n.parse::<u32>().ok())
+                {
+                    let v = lectura.por_pid.entry(pid).or_default();
+                    *v = v.max(valor.min(100.) as f32);
+                }
                 *motores.entry(id.to_owned()).or_insert(0f64) += valor;
             }
         }
-        motores
+        lectura.maximo = motores
             .into_values()
             .reduce(f64::max)
-            .map(|v| v.min(100.) as f32)
+            .map(|v| v.min(100.) as f32);
+        Some(lectura)
     }
 }
 

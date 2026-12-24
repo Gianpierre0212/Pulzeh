@@ -305,7 +305,7 @@ fn ruta_respaldo() -> Option<PathBuf> {
         .then(|| base.join("Pulzeh-inicio-respaldo.tsv"))
 }
 
-fn permitida(nombre: &str, comando: &str) -> bool {
+pub(crate) fn permitida(nombre: &str, comando: &str) -> bool {
     let texto = format!("{nombre} {comando}").to_lowercase();
     !comando.trim().is_empty()
         && !comando.chars().any(char::is_control)

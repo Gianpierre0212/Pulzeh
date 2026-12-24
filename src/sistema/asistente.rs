@@ -221,8 +221,16 @@ fn temporales(dias: u8) -> Temporales {
                 datos.omitidos += 1;
                 continue;
             };
-            if meta.file_attributes() & 0x400 != 0 {
+            if meta.file_attributes() & 0x1400 != 0 {
                 datos.omitidos += 1;
+                continue;
+            }
+            if meta.is_dir()
+                && !matches!(
+                    origen,
+                    super::mantenimiento::Origen::Temporal | super::mantenimiento::Origen::Informes
+                )
+            {
                 continue;
             }
             if meta.is_dir() {
@@ -236,7 +244,14 @@ fn temporales(dias: u8) -> Temporales {
                     .modified()
                     .ok()
                     .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|t| t.as_secs() >= u64::from(dias) * 86400)
+                    .is_some_and(|t| {
+                        t.as_secs()
+                            >= u64::from(if origen == super::mantenimiento::Origen::Windows {
+                                dias.max(7)
+                            } else {
+                                dias
+                            }) * 86400
+                    })
             {
                 datos.bytes = datos.bytes.saturating_add(meta.len());
                 datos.archivos += 1;

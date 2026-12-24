@@ -27,6 +27,8 @@ pub struct Utilidades {
     cancelar: Arc<AtomicBool>,
     pub inicio: Option<Vec<super::inicio::AppInicio>>,
     inicio_rx: Option<std::sync::mpsc::Receiver<Vec<super::inicio::AppInicio>>>,
+    pub pareja: Option<(PathBuf, PathBuf, u64)>,
+    pub eliminando: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     pub dup_carpeta: usize,
     pub duplicados: Option<super::duplicados::InformeDuplicados>,
     pub dup_mensaje: String,
@@ -95,12 +97,13 @@ impl Utilidades {
         self.dup_cancel.store(true, Ordering::Relaxed);
     }
     pub fn duplicados_ocupado(&self) -> bool {
-        self.dup_rx.is_some()
+        self.dup_rx.is_some() || self.eliminando.is_some()
     }
     pub fn iniciar_duplicados(&mut self) {
         if self.duplicados_ocupado() {
             return;
         }
+        self.pareja = None;
         self.duplicados = None;
         self.dup_mensaje.clear();
         let Some(perfil) = std::env::var_os("USERPROFILE") else {
@@ -142,6 +145,22 @@ impl Utilidades {
                 Ok(Ok(i)) => self.informe = Some(i),
                 Ok(Err(e)) => self.mensaje = e,
                 Err(_) => self.mensaje = "Análisis interrumpido".into(),
+            }
+        }
+        if let Some(rx) = &self.eliminando {
+            match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                r => {
+                    self.dup_mensaje = match r {
+                        Ok(Ok(())) => {
+                            "Copia eliminada. Vuelve a analizar para actualizar la lista.".into()
+                        }
+                        Ok(Err(e)) => e,
+                        _ => "Operación interrumpida".into(),
+                    };
+                    self.eliminando = None;
+                    self.duplicados = None;
+                }
             }
         }
         if let Some(rx) = &self.dup_rx {

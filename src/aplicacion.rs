@@ -11,6 +11,8 @@ type Inventario = (
 );
 
 pub struct AplicacionPulzeh {
+    recorrido: Option<(Instant, usize)>,
+    consultas_inventario: usize,
     logo_pulzeh: egui::TextureHandle,
     sistema: Lectura,
     monitor: Monitor,
@@ -20,7 +22,7 @@ pub struct AplicacionPulzeh {
     version_sistema: String,
     estadisticas_red: sistema::red::EstadisticasRed,
     centro: modelos::Centro,
-    motor: std::sync::mpsc::Receiver<Option<f32>>,
+    motor: std::sync::mpsc::Receiver<Option<sistema::rendimiento::LecturaGpu>>,
     pausar_gpu: std::sync::Arc<std::sync::atomic::AtomicBool>,
     energia_rx: Option<std::sync::mpsc::Receiver<Option<sistema::energia::Bateria>>>,
     inventario: Option<std::sync::mpsc::Receiver<Inventario>>,
@@ -76,6 +78,10 @@ impl AplicacionPulzeh {
         let gpu = sistema::rendimiento::vigilar_gpu();
 
         Self {
+            recorrido: std::env::args()
+                .any(|a| a == "--recorrido-prueba")
+                .then(|| (Instant::now(), 0)),
+            consultas_inventario: 0,
             centro,
             motor: gpu.recibir,
             pausar_gpu: gpu.pausar,
@@ -113,12 +119,49 @@ impl eframe::App for AplicacionPulzeh {
     }
 
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
+        // Recorrido de aceptación explícito. No ejecuta ninguna intervención.
+        if let Some((inicio, paso)) = &mut self.recorrido {
+            let seg = inicio.elapsed().as_secs();
+            let (n, vista) = match seg {
+                0..60 => (1, modelos::Vista::Inicio),
+                60..120 => (2, modelos::Vista::Hardware),
+                120..180 => (3, modelos::Vista::Dashboard),
+                180..240 => (4, modelos::Vista::Procesos),
+                240..280 => {
+                    let i = (seg - 240) / 2;
+                    (
+                        5 + i as usize,
+                        if i.is_multiple_of(2) {
+                            modelos::Vista::Hardware
+                        } else {
+                            modelos::Vista::Inicio
+                        },
+                    )
+                }
+                280..310 => (25, modelos::Vista::Inicio),
+                _ => {
+                    contexto.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+            };
+            if *paso != n {
+                self.vista_actual = vista;
+                *paso = n;
+                if n == 25 {
+                    contexto.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+            }
+            contexto.request_repaint_after(std::time::Duration::from_secs(1));
+        }
         if self.centro.arranque_ms.is_none() {
             self.centro.arranque_ms = sistema::procesos::tiempo_desde_arranque_ms();
         }
         let gpu_visible = matches!(
             self.vista_actual,
-            modelos::Vista::Inicio | modelos::Vista::Dashboard | modelos::Vista::Hardware
+            modelos::Vista::Inicio
+                | modelos::Vista::Dashboard
+                | modelos::Vista::Hardware
+                | modelos::Vista::Procesos
         ) && !contexto.input(|i| i.viewport().minimized.unwrap_or(false));
         self.pausar_gpu
             .store(!gpu_visible, std::sync::atomic::Ordering::Relaxed);
@@ -165,6 +208,7 @@ impl eframe::App for AplicacionPulzeh {
         {
             let graficos = self.centro.gpu.is_empty();
             tareas.consulta = true;
+            self.consultas_inventario += 1;
             self.inventario = Some(sistema::trabajos::ejecutar(move || {
                 (
                     graficos.then(|| {
@@ -229,7 +273,9 @@ impl eframe::App for AplicacionPulzeh {
                 tiempo_transcurrido,
             );
             while let Ok(dato) = self.motor.try_recv() {
-                self.centro.motor = dato;
+                let d = dato.unwrap_or_default();
+                self.centro.motor = d.maximo;
+                self.centro.gpu_pid = d.por_pid;
             }
             if let Some(valor) = self.centro.motor {
                 let serie = &mut self.centro.historial_gpu;
@@ -300,10 +346,12 @@ impl eframe::App for AplicacionPulzeh {
                     procesos: matches!(
                         self.vista_actual,
                         modelos::Vista::Procesos
+                            | modelos::Vista::Internet
                             | modelos::Vista::Centro
                             | modelos::Vista::Dashboard
                     ) || matches!(self.centro.asistente.herramienta, Some(0 | 1))
                         || self.centro.asistente.refrescar.is_some(),
+                    trafico: self.vista_actual == modelos::Vista::Internet,
                     tcp: matches!(
                         self.vista_actual,
                         modelos::Vista::Procesos

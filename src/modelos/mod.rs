@@ -1,5 +1,6 @@
 #[derive(Default)]
 pub struct Centro {
+    pub cerrar: Option<(u32, u64)>,
     pub utilidades: crate::sistema::utilidades::Utilidades,
     pub tabla: TablaProcesos,
     pub asistente: crate::sistema::asistente::Asistente,
@@ -16,6 +17,7 @@ pub struct Centro {
     pub detalle_seleccionado: Option<(u32, u64, crate::sistema::procesos::DetalleProceso)>,
     /// Último estado de batería consultado (solo se rellena en portátiles).
     pub bateria: Option<crate::sistema::energia::Bateria>,
+    pub gpu_pid: std::collections::HashMap<u32, f32>,
     pub motor: Option<f32>,
     pub historial_gpu: std::collections::VecDeque<f32>,
     pub red: std::collections::VecDeque<(f64, f64)>,
@@ -35,6 +37,7 @@ pub struct Centro {
     pub ahorro: bool,
     pub claro: bool,
     pub reducir_movimiento: bool,
+    pub red_local: crate::sistema::conectividad::Local,
     pub plan: Option<[bool; 7]>,
     pub perfil: crate::sistema::perfiles::Perfil,
     pub historial: crate::sistema::historial::Historial,

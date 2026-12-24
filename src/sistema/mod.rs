@@ -1,5 +1,6 @@
 pub mod cpu;
 
+pub mod conectividad;
 pub mod duplicados;
 pub mod memoria;
 pub mod red;
@@ -23,6 +24,7 @@ pub mod perfiles;
 
 pub mod seguridad;
 
+pub mod proveedores;
 pub mod sensores;
 
 pub mod trabajos;

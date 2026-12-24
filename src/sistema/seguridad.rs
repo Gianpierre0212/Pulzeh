@@ -244,9 +244,9 @@ pub fn leer() -> Vec<EstadoSeguridad> {
         origen: "Registro de Windows (solo lectura)",
     });
     salida.push(EstadoSeguridad {
-        etiqueta: "Antivirus y firewall de terceros",
-        estado: "No consultado: PULZEH no interroga el Centro de seguridad por COM".into(),
-        origen: "Limitación documentada",
+        etiqueta: "Antivirus registrados (sin comprobar actividad)",
+        estado: super::proveedores::antivirus(),
+        origen: "Centro de seguridad de Windows",
     });
     salida
 }

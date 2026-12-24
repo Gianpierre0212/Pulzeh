@@ -15,6 +15,9 @@ pub struct EstadisticasRed {
 
 /// Conexión TCP vinculada por Windows a un proceso.
 pub struct ConexionAplicacion {
+    pub local: String,
+    pub bytes: Option<(u64, u64)>,
+    pub tasa: Option<(f64, f64)>,
     pub pid: u32,
     pub nombre_proceso: String,
     pub estado: &'static str,
@@ -118,10 +121,13 @@ pub fn aplicar_resumen_fisico(estadisticas: &mut EstadisticasRed) {
 /// Consulta conexiones TCP IPv4 e IPv6 y obtiene el PID propietario.
 /// Esto cuenta conexiones; no mide bytes transferidos por aplicación.
 #[cfg(windows)]
-pub fn leer_conexiones_por_aplicacion(sistema: &sysinfo::System) -> Vec<ConexionAplicacion> {
+pub fn leer_conexiones_por_aplicacion(
+    sistema: &sysinfo::System,
+    trafico: bool,
+) -> Vec<ConexionAplicacion> {
     let mut conexiones = Vec::new();
-    leer_tabla_tcp_ipv4(&mut conexiones);
-    leer_tabla_tcp_ipv6(&mut conexiones);
+    leer_tabla_tcp_ipv4(&mut conexiones, trafico);
+    leer_tabla_tcp_ipv6(&mut conexiones, trafico);
 
     for conexion in &mut conexiones {
         if let Some(proceso) = sistema.process(sysinfo::Pid::from_u32(conexion.pid)) {
@@ -132,7 +138,7 @@ pub fn leer_conexiones_por_aplicacion(sistema: &sysinfo::System) -> Vec<Conexion
 }
 
 #[cfg(windows)]
-fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>) {
+fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>, trafico: bool) {
     use std::{ffi::c_void, mem::size_of, net::Ipv6Addr, slice};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
@@ -181,6 +187,20 @@ fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>) {
     };
     for fila in filas {
         salida.push(ConexionAplicacion {
+            local: if trafico {
+                format!(
+                    "{:?}%{}:{}%{}",
+                    fila.ucLocalAddr, fila.dwLocalScopeId, fila.dwLocalPort, fila.dwRemoteScopeId
+                )
+            } else {
+                String::new()
+            },
+            bytes: if trafico && salida.len() < 256 && fila.dwState as i32 == MIB_TCP_STATE_ESTAB {
+                super::conectividad::bytes6(fila)
+            } else {
+                None
+            },
+            tasa: None,
             pid: fila.dwOwningPid,
             nombre_proceso: "Proceso no disponible".to_string(),
             estado: if fila.dwState as i32 == MIB_TCP_STATE_ESTAB {
@@ -195,7 +215,7 @@ fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>) {
 }
 
 #[cfg(windows)]
-fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>) {
+fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>, trafico: bool) {
     use std::{ffi::c_void, mem::size_of, slice};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
@@ -243,6 +263,17 @@ fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>) {
     };
     for fila in filas {
         salida.push(ConexionAplicacion {
+            local: if trafico {
+                format!("{}:{}", fila.dwLocalAddr, fila.dwLocalPort)
+            } else {
+                String::new()
+            },
+            bytes: if trafico && salida.len() < 256 && fila.dwState as i32 == MIB_TCP_STATE_ESTAB {
+                super::conectividad::bytes4(fila)
+            } else {
+                None
+            },
+            tasa: None,
             pid: fila.dwOwningPid,
             nombre_proceso: "Proceso no disponible".to_string(),
             estado: if fila.dwState as i32 == MIB_TCP_STATE_ESTAB {

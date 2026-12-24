@@ -274,7 +274,7 @@ fn duplicados_card(ui: &mut Ui, u: &mut Utilidades) {
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(titular("Archivos duplicados", 21.));
-            ui.weak("Lectura y comparación exacta byte a byte · nunca borra archivos");
+            ui.weak("Comparación exacta · Para quitar una copia revisa las dos rutas y confirma.");
         });
         ui.colored_label(
             color_secundario(),
@@ -288,11 +288,41 @@ fn duplicados_card(ui: &mut Ui, u: &mut Utilidades) {
                         .changed()
                     {
                         u.duplicados = None;
+                        u.pareja = None;
                         u.dup_mensaje.clear();
                     }
                 }
             });
         });
+        if u.eliminando.is_some() {
+            ui.spinner();
+            ui.label("Comprobando las dos copias…");
+            return;
+        }
+        if let Some((original, copia, bytes)) = u.pareja.clone() {
+            ui.colored_label(
+                color_coral(),
+                "Se eliminará una copia definitivamente, sin pasar por la papelera.",
+            );
+            ui.label(format!("Conservar   {}", original.display()));
+            ui.label(format!("Eliminar   {}", copia.display()));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Comparar y eliminar esta copia").clicked()
+                    && let Some(perfil) = std::env::var_os("USERPROFILE")
+                {
+                    let raiz = std::path::PathBuf::from(perfil)
+                        .join(crate::sistema::utilidades::CARPETAS[u.dup_carpeta].1);
+                    u.eliminando = Some(crate::sistema::trabajos::ejecutar(move || {
+                        crate::sistema::duplicados::quitar(&raiz, &original, &copia, bytes)
+                    }));
+                    u.pareja = None;
+                }
+                if ui.button("Cancelar").clicked() {
+                    u.pareja = None;
+                }
+            });
+            return;
+        }
         if u.duplicados_ocupado() {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -349,21 +379,21 @@ fn duplicados_card(ui: &mut Ui, u: &mut Utilidades) {
                                     14.,
                                 ));
                                 for ruta in &grupo.archivos {
+                                    if ui.small_button("Revisar eliminación…").clicked()
+                                        && let Some(original) =
+                                            grupo.archivos.iter().find(|p| *p != ruta)
+                                    {
+                                        u.pareja =
+                                            Some((original.clone(), ruta.clone(), grupo.bytes));
+                                    }
                                     ui.horizontal_wrapped(|ui| {
                                         if ui.button("Ver carpeta").clicked()
                                             && let Some(p) = ruta.parent()
                                         {
                                             explorar(p.as_os_str(), &mut u.dup_mensaje);
                                         }
-                                        ui.add(
-                                            egui::Label::new(
-                                                ruta.file_name()
-                                                    .unwrap_or_default()
-                                                    .to_string_lossy(),
-                                            )
-                                            .truncate(),
-                                        )
-                                        .on_hover_text(ruta.display().to_string());
+                                        ui.add(egui::Label::new(ruta.to_string_lossy()).truncate())
+                                            .on_hover_text(ruta.display().to_string());
                                     });
                                 }
                             });

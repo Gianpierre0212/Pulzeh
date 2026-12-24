@@ -30,7 +30,7 @@ pub struct Archivo {
     pub elegido: bool,
 }
 
-pub const CATEGORIAS: [&str; 7] = [
+pub const CATEGORIAS: [&str; 12] = [
     "Caché y temporales",
     "Registros temporales",
     "Otros en Temp",
@@ -38,6 +38,11 @@ pub const CATEGORIAS: [&str; 7] = [
     "Caché de DirectX",
     "Informes de Windows archivados",
     "Caché de miniaturas",
+    "Caché de Edge",
+    "Caché de Chrome",
+    "Caché de Brave",
+    "Temporales de Windows",
+    "Caché gráfica NVIDIA",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,25 +52,48 @@ pub enum Origen {
     DirectX,
     Informes,
     Miniaturas,
+    Edge,
+    Chrome,
+    Brave,
+    Windows,
+    Graficos,
 }
 impl Origen {
-    pub const TODOS: [Self; 5] = [
+    pub const TODOS: [Self; 10] = [
         Self::Volcados,
         Self::DirectX,
         Self::Informes,
         Self::Miniaturas,
+        Self::Edge,
+        Self::Chrome,
+        Self::Brave,
+        Self::Windows,
+        Self::Graficos,
         Self::Temporal,
     ];
     // Solo carpetas concretas del perfil. No se aceptan rutas de la interfaz ni enlaces intermedios.
     pub fn raiz(self) -> Option<PathBuf> {
         let ruta = match self {
+            Self::Edge => r"Microsoft\Edge\User Data\Default\Cache\Cache_Data",
+            Self::Chrome => r"Google\Chrome\User Data\Default\Cache\Cache_Data",
+            Self::Brave => r"BraveSoftware\Brave-Browser\User Data\Default\Cache\Cache_Data",
+            Self::Windows => "Temp",
+            Self::Graficos => r"NVIDIA\DXCache",
             Self::Temporal => "Temp",
             Self::Volcados => "CrashDumps",
             Self::DirectX => "D3DSCache",
             Self::Informes => r"Microsoft\Windows\WER\ReportArchive",
             Self::Miniaturas => r"Microsoft\Windows\Explorer",
         };
-        let perfil = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+        let perfil = PathBuf::from(std::env::var_os(if self == Self::Windows {
+            "SystemRoot"
+        } else {
+            "LOCALAPPDATA"
+        })?);
+        if !matches!(perfil.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+        {
+            return None;
+        }
         if !perfil.is_absolute() {
             return None;
         }
@@ -86,6 +114,23 @@ impl Origen {
             .unwrap_or("")
             .to_ascii_lowercase();
         match (self, ext.as_str()) {
+            (Self::Windows, "tmp" | "temp") => Some(11),
+            (Self::Graficos, "bin" | "toc") => Some(12),
+            (Self::Chrome | Self::Edge | Self::Brave, _) => {
+                let nombre = ruta.file_name()?.to_str()?;
+                let (hash, parte) = nombre.rsplit_once('_')?;
+                if hash.len() != 16
+                    || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+                    || !matches!(parte, "0" | "1" | "s")
+                {
+                    return None;
+                }
+                Some(match self {
+                    Self::Edge => 8,
+                    Self::Chrome => 9,
+                    _ => 10,
+                })
+            }
             (Self::Temporal, "tmp" | "temp" | "cache") => Some(1),
             (Self::Temporal, "log" | "etl" | "dmp") => Some(2),
             (Self::Temporal, _) => Some(3),
@@ -127,7 +172,10 @@ impl Archivo {
         };
         if !m.is_file()
             || m.file_attributes()
-                & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY)
+                & (FILE_ATTRIBUTE_REPARSE_POINT
+                    | FILE_ATTRIBUTE_SYSTEM
+                    | FILE_ATTRIBUTE_READONLY
+                    | FILE_ATTRIBUTE_OFFLINE)
                 != 0
             || m.len() != self.bytes
             || m.last_write_time() != self.fecha
@@ -166,6 +214,9 @@ impl Archivo {
 
 #[derive(Default)]
 pub struct Tareas {
+    pub progreso: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub detener: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub total: usize,
     pub candidatos: Vec<(sysinfo::Pid, u64)>,
     pub seleccion: Vec<(u32, u64)>,
     pub impulso: Option<Receiver<String>>,
@@ -178,6 +229,8 @@ pub struct Tareas {
     pub informe: String,
     pub red: Option<Receiver<String>>,
     pub diagnostico: String,
+    pub externos: Option<Vec<super::sensores::Sensor>>,
+    pub externos_rx: Option<Receiver<Vec<super::sensores::Sensor>>>,
     pub sensores: Vec<super::sensores::Sensor>,
     pub consulta: bool,
     pub hora: Option<Instant>,
@@ -253,11 +306,36 @@ impl Tareas {
         }
         self.confirmar = false;
         self.inicio_limpieza = Some(Instant::now());
+        self.progreso = Default::default();
+        self.detener = Default::default();
+        self.total = lista.len();
+        let progreso = self.progreso.clone();
+        let detener = self.detener.clone();
         self.borrando = Some(ejecutar(move || {
             let bases = Origen::TODOS.map(|o| (o, o.raiz()));
+            let libre = || {
+                let ruta = std::env::var_os("LOCALAPPDATA")?;
+                use std::os::windows::ffi::OsStrExt;
+                let w: Vec<_> = ruta.encode_wide().chain(Some(0)).collect();
+                let mut n = 0;
+                // SAFETY: directorio terminado en cero y salida local válida.
+                (unsafe {
+                    GetDiskFreeSpaceExW(
+                        w.as_ptr(),
+                        &mut n,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                } != 0)
+                    .then_some(n)
+            };
+            let antes = libre();
             let mut cantidad = 0;
             let mut bytes = 0;
             for archivo in &lista {
+                if detener.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
                 if let Some((_, Some(base))) = bases.iter().find(|(o, _)| *o == archivo.origen)
                     && archivo.origen.clasificar(&archivo.ruta) == Some(archivo.grupo)
                     && archivo.eliminar(base)
@@ -265,17 +343,27 @@ impl Tareas {
                     cantidad += 1;
                     bytes += archivo.bytes;
                 }
+                progreso.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
+            let delta=antes.zip(libre()).map_or("Espacio no disponible".into(),|(a,b)|format!("Variación libre en la unidad del perfil {:+.2} MB. Incluye otros cambios del equipo.",(b as f64-a as f64)/1e6));
+            let hechos = progreso.load(std::sync::atomic::Ordering::Relaxed);
             format!(
-                "{cantidad} eliminados · {:.2} MB de archivos · {} omitidos por cambios, permisos o uso",
+                "{cantidad} eliminados · {:.2} MB de archivos · {} omitidos · {} sin procesar. {delta}",
                 bytes as f64 / 1e6,
-                lista.len() - cantidad
+                hechos - cantidad,
+                lista.len() - hechos
             )
         }));
     }
     pub fn actualizar(&mut self, historial: &mut super::historial::Historial) -> bool {
+        if let Some(v) = recibir(&mut self.externos_rx) {
+            self.externos = Some(v);
+        }
         if let Some(v) = recibir(&mut self.impulso) {
             self.resultado_impulso = v;
+            if !self.memoria.is_empty() {
+                self.memoria = self.resultado_impulso.clone();
+            }
             self.duracion_impulso_ms = self
                 .inicio_impulso
                 .take()
@@ -483,6 +571,7 @@ pub fn recortar(pid: u32, inicio: u64) -> Option<(u64, Option<u64>)> {
         let mut t = [FILETIME::default(); 4];
         let ok = IsProcessCritical(h, &mut critico) != 0
             && critico == 0
+            && super::rendimiento::ruta_permitida(h)
             && GetProcessTimes(h, &mut t[0], &mut t[1], &mut t[2], &mut t[3]) != 0
             && (((t[0].dwHighDateTime as u64) << 32) | t[0].dwLowDateTime as u64) / 10_000_000
                 == inicio + 11_644_473_600;
@@ -518,6 +607,23 @@ mod pruebas {
             t.actualizar(&mut h);
         }
         assert_eq!(h.entradas.len(), 2);
+    }
+    #[test]
+    fn caches_no_incluyen_sesiones() {
+        for origen in [Origen::Edge, Origen::Brave, Origen::Chrome] {
+            assert!(
+                origen
+                    .clasificar(std::path::Path::new("456789012345abcd_0"))
+                    .is_some()
+            );
+            for nombre in ["Cookies", "Login Data", "History", "archivo.tmp", "index"] {
+                assert_eq!(origen.clasificar(std::path::Path::new(nombre)), None);
+            }
+        }
+        assert_eq!(
+            Origen::Windows.clasificar(std::path::Path::new("setup.exe")),
+            None
+        );
     }
     #[test]
     fn categorias_respetan_su_directorio() {

@@ -741,7 +741,10 @@ pub(super) fn contenido_herramienta(
                 }
             });
         }
-        6 => sensores(ui, &a.tareas),
+        6 => {
+            sensores(ui, &a.tareas);
+            leer_externos(ui, &mut a.tareas);
+        }
         5 => {
             let (_, resumen) = interpretar("", cpu, ram, c.limite, red, s, c.bateria.as_ref());
             ui.label(resumen);
@@ -981,24 +984,15 @@ pub(super) fn contenido_herramienta(
     }
 }
 
-use crate::sistema::{
-    asistente::Asistente,
-    mantenimiento::{Tareas, recortar},
-};
+use crate::sistema::{asistente::Asistente, mantenimiento::Tareas};
 
 fn aplicar_ram(t: &mut Tareas, p: &crate::sistema::muestreo::Proceso) {
     t.objetivo = None;
-    t.memoria = match recortar(p.pid.as_u32(), p.inicio) {
-        Some((antes, Some(despues))) => format!(
-            "{} · Antes {}   /   Después {}   /   Cambio {:+.1} MB",
-            p.nombre.to_string_lossy(),
-            formatear_bytes(antes),
-            formatear_bytes(despues),
-            (despues as f64 - antes as f64) / 1e6
-        ),
-        Some((_, None)) => "Ajuste aplicado. Windows no devolvió la segunda lectura.".into(),
-        None => "No se pudo ajustar este proceso. Puede estar protegido o haber finalizado.".into(),
-    };
+    if t.impulso.is_none() {
+        t.seleccion = vec![(p.pid.as_u32(), p.inicio)];
+        t.impulsar();
+        t.memoria = "Midiendo el cambio de memoria…".into();
+    }
 }
 
 pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo::Proceso) {
@@ -1031,6 +1025,23 @@ pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo:
     }
 }
 
+pub(super) fn leer_externos(ui: &mut Ui, t: &mut Tareas) {
+    ui.weak(
+        "Instantánea de CPU y GPU si LibreHardwareMonitor u OpenHardwareMonitor ya están activos.",
+    );
+    if ui
+        .add_enabled(
+            t.externos_rx.is_none(),
+            egui::Button::new("Consultar sensores externos"),
+        )
+        .clicked()
+    {
+        t.externos = None;
+        t.externos_rx = Some(crate::sistema::trabajos::ejecutar(
+            crate::sistema::proveedores::termicos,
+        ));
+    }
+}
 pub(super) fn sensores(ui: &mut Ui, t: &Tareas) {
     ui.label(titular("Temperaturas del sistema", 17.));
     let total = t.sensores.len();
@@ -1058,7 +1069,23 @@ pub(super) fn sensores(ui: &mut Ui, t: &Tareas) {
         ui.label("No disponible: Windows no expone la temperatura de CPU o GPU por APIs nativas en este equipo.");
         ui.weak("Solo se muestran temperaturas de almacenamiento cuando el firmware las informa.");
     }
-    ui.weak("Lectura nativa cada 15 s mientras esta vista esté abierta, sin PowerShell ni WMI.");
+    ui.weak(
+        "Los discos se actualizan cada 15 s. Los sensores externos se leen solo al solicitarlos.",
+    );
+    if t.externos_rx.is_some() {
+        ui.spinner();
+    }
+    if let Some(datos) = &t.externos {
+        if datos.is_empty() {
+            ui.weak("Sin proveedores compatibles activos o sin permisos.");
+        }
+        for sensor in datos {
+            ui.label(format!(
+                "{}  ·  {}  ·  {}",
+                sensor.origen, sensor.nombre, sensor.valor
+            ));
+        }
+    }
 }
 
 fn disco(ui: &mut Ui, a: &mut Asistente) {
@@ -1067,7 +1094,15 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
         ui.colored_label(color_acento(), &t.informe);
     }
     if t.borrando.is_some() {
-        ui.label("Procesando selección…");
+        let n = t.progreso.load(std::sync::atomic::Ordering::Relaxed);
+        ui.add(
+            egui::ProgressBar::new(n as f32 / t.total.max(1) as f32)
+                .text(format!("{n} de {} procesados", t.total)),
+        );
+        if ui.button("Detener después del archivo actual").clicked() {
+            t.detener.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        ui.weak("Los archivos ya eliminados no se recuperan al detener.");
         return;
     }
     if a.escaneo.is_some() {
@@ -1099,7 +1134,7 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
         ),
         17.,
     ));
-    ui.weak(format!("Perfil local · {} omitidos · {}. Revisa cada selección. Un archivo antiguo puede seguir siendo útil.",datos.omitidos,if datos.parcial{"Análisis parcial"}else{"Análisis terminado"}));
+    ui.weak(format!("Perfil y temporales de Windows · {} omitidos · {}. Revisa cada selección. Un archivo antiguo puede seguir siendo útil.",datos.omitidos,if datos.parcial{"Análisis parcial"}else{"Análisis terminado"}));
     if datos.lista.is_empty() {
         return;
     }
@@ -1157,7 +1192,7 @@ fn disco(ui: &mut Ui, a: &mut Asistente) {
         grupo.1 += usize::from(archivo.elegido);
         grupo.2 += archivo.bytes;
     }
-    ui.weak("Cambiar el plazo reinicia la selección. Las cachés se regeneran y los informes pueden servir para diagnosticar fallos.");
+    ui.weak("Cierra el navegador antes de limpiar su caché. Solo se revisa el perfil Default. Windows exige aquí un mínimo de 7 días. Los informes pueden servir para diagnóstico.");
     for (i, nombre) in CATEGORIAS.iter().enumerate() {
         let (total, marcados, tamano) = grupos[i];
         if total == 0 {
@@ -1757,6 +1792,27 @@ fn interpretar(
             }
         )
     };
+    let muestras = cpu.len().min(ram.len()).min(10);
+    if muestras >= 3 {
+        let altos = cpu
+            .iter()
+            .rev()
+            .zip(ram.iter().rev())
+            .take(muestras)
+            .filter(|(u, m)| u.max(**m) >= umbral as f32)
+            .count();
+        let tendencia = ram.back().copied().unwrap_or_default() - ram[ram.len() - muestras];
+        r.push_str(&format!(" En {altos} de las últimas {muestras} lecturas se alcanzó el límite. La RAM cambió {tendencia:+.1} puntos."));
+        if altos * 4 >= muestras * 3 {
+            r.push_str(
+                " Hay evidencia de presión sostenida. Compara otra medición tras el ajuste.",
+            );
+        } else {
+            r.push_str(
+                " No hay suficientes lecturas altas para atribuirle una lentitud persistente.",
+            );
+        }
+    }
     if temas.contains(&2) {
         let conectada = red
             .detalles_interfaces
@@ -1783,7 +1839,7 @@ fn interpretar(
             }
             0 => "Revisa el proceso que más CPU utiliza mientras ocurre la lentitud.",
             5 => {
-                "Usa Herramientas para duplicados y aplicaciones de inicio; en Preferencias puedes consultar el estado de seguridad de solo lectura y exportar el historial."
+                "Usa Almacenamiento para duplicados y Herramientas para aplicaciones de inicio; en Preferencias puedes consultar el estado de seguridad de solo lectura y exportar el historial."
             }
             _ => "",
         };

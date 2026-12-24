@@ -1,5 +1,15 @@
 # Arquitectura de PULZEH 2.0.0
 
+## Revisión de PULZEH 2.0.0 hasta 451abd4
+
+El hilo de interfaz conserva una sola consulta de inventario pendiente y reutiliza los resultados durante 15 segundos al alternar vistas. Las lecturas de disco se comparten con Temperaturas. La consulta de batería se programa aparte. El módulo proveedores.rs solo interroga WMI por petición del usuario.
+
+La vista Optimizar usa una serie de cinco muestras y el perfil elegido. Cada entrada dirige a una herramienta con sus propias comprobaciones. Internet usa conectividad.rs para Wi-Fi, router, puertos UDP y DNS. Los contadores TCP disponibles se asocian a PID, creación del proceso y extremos de la conexión. Solo se calcula una tasa al obtener dos muestras compatibles con tiempo positivo y contadores crecientes.
+
+La interfaz de duplicados conserva las rutas hasta que se confirme. El trabajador valida la carpeta, comprueba los dos identificadores abiertos en exclusiva y compara de nuevo. El borrado usa el mismo identificador y mantiene abierto el original.
+
+## Referencia histórica anterior a esta revisión
+
 PULZEH es una aplicación nativa de escritorio para Windows 10 y 11 de 64 bits. Mantiene el mismo lenguaje y motor gráfico de la versión 1.0.0 —Rust (edición 2024), `eframe`/`egui` 0.33 con el renderizador Glow— y concentra las operaciones costosas fuera del hilo que dibuja la interfaz.
 
 ## Capas

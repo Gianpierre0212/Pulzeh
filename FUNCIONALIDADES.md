@@ -1,5 +1,15 @@
 # Funcionalidades de PULZEH 2.0.0
 
+## Revisión de PULZEH 2.0.0 hasta 451abd4
+
+En Optimizar (Alt+8) elige un perfil y espera cinco muestras. Selecciona las revisiones de procesador, memoria, Internet, almacenamiento, energía, arranque y temperaturas. Usa Revisar para abrir cada herramienta. Volver a medir compara CPU, memoria y espacio libre. Las diferencias también reflejan cambios en otras aplicaciones.
+
+En Internet (Alt+9) se pueden consultar Wi-Fi, latencia al router, UDP local y DNS. El tráfico medido incluye solo conexiones TCP abiertas con EStats. Los totales se agrupan por proceso con su cobertura visible. Las pruebas externas consumen datos.
+
+Hardware añade memoria y firmware SMBIOS cuando están disponibles. Temperaturas admite proveedores LibreHardwareMonitor y OpenHardwareMonitor en ejecución. Procesos ofrece agrupación por nombre, GPU según disponibilidad, controles de eficiencia y cierre normal confirmado. Almacenamiento permite eliminar una copia verificada. Limpiar disco amplía la selección a doce categorías y muestra el resultado y la variación libre en la unidad del perfil.
+
+## Referencia histórica anterior a esta revisión
+
 PULZEH es un monitor y asistente local de rendimiento para Windows 10 y 11 de 64 bits. Todas las cifras provienen de APIs de Windows, `sysinfo` o cálculos sobre datos medidos; cuando un dato no está disponible se muestra «No disponible» o una explicación, nunca una estimación.
 
 ## Navegación

@@ -1,5 +1,15 @@
 # Registro de cambios — PULZEH 2.0.0
 
+## Revisión de PULZEH 2.0.0 hasta 451abd4
+
+- 404a57d protege las operaciones de inicio y procesos y evita repetir el inventario al navegar.
+- 5af9445 añade Optimizar e Internet, perfiles con recomendaciones, SMBIOS y agrupación de aplicaciones.
+- 4c6b887 incorpora diagnóstico TCP, Wi-Fi y DNS, GPU por PID, proveedores opcionales, limpieza ampliada y eliminación de duplicados comprobada. Incluye un recorrido de rendimiento reproducible.
+
+- 451abd4 conserva el resultado de la eliminación al cambiar de vista y registra una sola vez el desenlace sin las rutas.
+
+## Referencia histórica anterior a esta revisión
+
 Fecha: 23 de diciembre de 2026. Versión anterior: 1.0.0 (commit base local `43aee3b`). Todos los commits de esta versión son locales; no se ha publicado nada en GitHub.
 
 ## Rendimiento y recursos

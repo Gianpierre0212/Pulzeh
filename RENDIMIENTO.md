@@ -1,5 +1,24 @@
 # Rendimiento y mediciones — PULZEH 2.0.0
 
+## Recorrido de 4c6b887 en Windows
+
+Ejecutable optimizado de 5 360 640 bytes. SHA-256 D3532FD15FF048DC9BEAF736DD0020D054B60DCC5CB0084113C14956191B590E. La corrección posterior 451abd4 afecta a la recepción del resultado de duplicados. El recorrido corresponde al binario anterior a esa corrección. Datos en [recorrido-4c6b887.csv](pruebas/recorrido-4c6b887.csv).
+
+| Fase | Muestras | CPU media % | p95 % | Pico % | Sistema media % | Sistema pico % | Residente MB | Privada MB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Inicio | 132 | 0,201 | 0,914 | 1,868 | 10,081 | 41,630 | 122,75 | 105,99 |
+| Hardware | 140 | 0,188 | 0,929 | 1,600 | 12,404 | 34,513 | 124,14 | 105,06 |
+| Rendimiento | 137 | 0,399 | 1,543 | 1,986 | 19,738 | 75,556 | 125,29 | 111,03 |
+| Procesos | 135 | 0,446 | 1,702 | 2,179 | 13,323 | 28,043 | 125,36 | 112,09 |
+| Cambios de vista | 92 | 0,218 | 0,913 | 1,142 | 15,496 | 61,875 | 125,87 | 113,12 |
+| Minimizada | 75 | 0,109 | 0,679 | 0,695 | 14,840 | 35,780 | 126,06 | 113,21 |
+
+La CPU del proceso se obtiene por diferencias del tiempo de procesador normalizado entre los procesadores lógicos. La del sistema se calcula mediante GetSystemTimes. Las filas se asignan por tiempo desde el lanzamiento. Los límites pueden diferir ligeramente del instante en que se dibuja cada vista. Se omiten los tres primeros segundos. Durante Cambios se alternan Hardware e Inicio cada dos segundos. Una primera ejecución interrumpida se descartó.
+
+La fase Hardware no reprodujo el 100 % de CPU. La RAM residente media superó en aproximadamente 10 MB la referencia histórica de 114,1 MB. Las condiciones no fueron idénticas. Hubo otras tareas de desarrollo y compilación durante el recorrido. Una sola ejecución de cinco minutos no determina la causa de todos los picos del equipo, el consumo en reposo ni la estabilidad durante varias horas.
+
+## Referencia histórica anterior a esta revisión
+
 Todas las cifras de este documento son mediciones reales tomadas en la misma máquina de desarrollo con el ejecutable release. No hay valores estimados ni simulados. Las cifras principales de la versión 2.0.0 corresponden a diez ciclos completos ejecutados sobre `target/release/PULZEH.exe` (5 192 192 bytes, compilado con `--locked` y `version = "2.0.0"`), que incluye todo el alcance ampliado (perfiles, historial, duplicados, red ampliada, seguridad, inicio reversible y detalle de procesos).
 
 ## Entorno

@@ -1,5 +1,19 @@
 # Seguridad y privacidad de PULZEH 2.0.0
 
+## Revisión de PULZEH 2.0.0 hasta 451abd4
+
+Las pruebas externas son opcionales. Comparar DNS envía consultas sobre www.microsoft.com mediante Windows, Cloudflare y Google. La prueba de velocidad usa speed.cloudflare.com. La señal Wi-Fi puede requerir autorización de ubicación. El inventario de antivirus mediante SecurityCenter2 y las temperaturas externas se solicitan expresamente.
+
+Las acciones sobre procesos verifican creación, criticidad y ruta antes de actuar. Se excluyen rutas del sistema y nombres asociados a productos de protección. El filtrado por nombre es una protección adicional de cobertura limitada. El cierre normal envía una solicitud a la ventana y la aplicación puede rechazarla.
+
+Al deshabilitar inicio se valida la copia de respaldo. Si no se puede demostrar que corresponde al comando actual se rechaza la operación. No borres los respaldos pendientes de restauración.
+
+La limpieza admite doce categorías. Los temporales de Windows tienen una antigüedad mínima de siete días. Las cachés de Edge, Chrome y Brave se limitan a archivos reconocidos de Cache_Data del perfil Default. Revisa los archivos antes de confirmar. La eliminación de archivos y duplicados es permanente. Cancelar solo detiene los archivos restantes. Para duplicados se exige otra copia local idéntica, sin enlaces y abierta en exclusiva durante la comprobación final.
+
+La auditoría de Cargo.lock consultó 1 691 avisos y 402 dependencias. Quedaron cinco advertencias de mantenimiento y cinco de versiones retiradas. No detectó vulnerabilidades conocidas en esa consulta. Es una revisión de dependencias y no certifica que un binario esté libre de malware.
+
+## Referencia histórica anterior a esta revisión
+
 ## Modelo de seguridad
 
 PULZEH se ejecuta con los privilegios del usuario actual, sin elevar permisos ni instalar servicios o controladores. Su superficie de riesgo se reduce a cuatro áreas: lectura de datos del equipo, operaciones de mantenimiento solicitadas por el usuario, ejecución de utilidades incluidas en Windows y dependencias de terceros.

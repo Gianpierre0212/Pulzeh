@@ -1,5 +1,20 @@
 # PLAN MAESTRO — PULZEH 2.0
 
+## Revisión de PULZEH 2.0.0 hasta 451abd4
+
+Las marcas antiguas documentan entregas anteriores. Para esta revisión, el estado se basa en el código, las pruebas y la medición de RENDIMIENTO.md.
+
+| Área | Implementado | Alcance pendiente de validación o ampliación |
+|---|---|---|
+| Hardware y rendimiento | Inventario compartido, batería asíncrona, SMBIOS, protección contra consultas repetidas | Carga total de Windows en varias máquinas, RAM por debajo de 100 MB y prueba prolongada |
+| Optimización | Cinco muestras, siete revisiones por perfil, comparación entre revisiones, RAM individual o por selección, prioridad y eficiencia | Plan guiado con controles individuales. No hay una ejecución global desatendida |
+| Red | Pruebas de router y DNS, Wi-Fi, UDP local y bytes TCP disponibles | Medición de bytes UDP, conexiones con EStats inactivo y cambio automático reversible de servidores DNS |
+| Almacenamiento | Doce categorías, cancelación entre archivos y eliminación individual de duplicados verificados | Prueba manual con carpetas redirigidas, perfiles secundarios de navegadores y distintas unidades |
+| Asistente y sensores | Reglas locales, tendencias y proveedores opcionales | Compatibilidad con equipos sin sensores publicados y validación en más modelos |
+| Entrega | Ejecutable local, revisión estática, pruebas unitarias, auditoría y recorrido de consumo | Matriz visual completa por escala y tema, pruebas autorizadas sobre configuración real, firma y distribución |
+
+## Referencia histórica anterior a esta revisión
+
 Documento vivo para reanudar el trabajo. Todas las cifras son mediciones reales de esta máquina de desarrollo (Windows 11 26300, AMD Ryzen 7 170, 8 núcleos / 16 lógicos, 16 GB RAM, 125 % de escala). El ejecutable base es `target/release/PULZEH.exe` (versión 1.0.0, commit 43aee3b).
 
 ## FASE 0 — Inventario, análisis y mediciones iniciales ✅

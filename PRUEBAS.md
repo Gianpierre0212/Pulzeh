@@ -1,5 +1,23 @@
 # Pruebas y verificación — PULZEH 2.0.0
 
+## Verificación de 451abd4
+
+Pasaron el formato, Clippy con advertencias de código como errores y 58 pruebas principales. La prueba auxiliar de RAM se excluye de la ejecución ordinaria porque su prueba principal la arranca como subproceso independiente. También pasó. Cargo avisó de que debía copiar archivos en la caché incremental en lugar de enlazarlos.
+
+Se incluyeron casos sobre doble registro de una misma operación, cambios de contenido entre comparación y eliminación, conservación del original, exclusión de archivos de sesión del navegador, cambios de contador de red y cambio de pantalla mientras se elimina una copia. Los archivos eliminados en estas pruebas eran sintéticos.
+
+## Recorrido reproducible en PowerShell
+
+1. Compila con `cargo build --release --locked`.
+2. Ejecuta `.\pruebas\medir.ps1`. Abre una instancia con LOCALAPPDATA aislado bajo target y espera unos cinco minutos. Deja el equipo encendido y evita tareas intensivas para una prueba en reposo.
+3. Ejecuta `.\pruebas\resumir.ps1` para leer el último CSV. Descarta intentos con interrupciones o fases ausentes. La columna Sistema incluye todos los procesos. CPU representa a PULZEH.
+4. Prueba también el ejecutable normal. Abre Optimizar, espera las cinco muestras y vuelve a medir. En Internet comprueba que sin EStats no se inventan velocidades. En Hardware vuelve varias veces y compara la CPU del proceso y del sistema.
+5. Para probar cambios que afectan a Windows utiliza un entorno desechable con una copia de seguridad, archivos ficticios y procesos de prueba. Comprueba la recuperación de las entradas de inicio y la cancelación antes de aprobar una publicación.
+
+No se ejecutó una limpieza de datos personales ni se modificaron los programas de inicio del usuario. Siguen pendientes pruebas con dispositivos adicionales, escalas de pantalla y red externa. Consulta RENDIMIENTO.md para identificar el binario medido.
+
+## Referencia histórica anterior a esta revisión
+
 Fecha de la verificación final: 23 de diciembre de 2026. Entorno: Windows 11 Pro (compilación 26300), AMD Ryzen 7 170 (8 núcleos / 16 lógicos), AMD Radeon(TM) Graphics, 16 GB de RAM, pantalla 1920×1080 al 125 %, equipo portátil con batería.
 
 ## Cadena de calidad

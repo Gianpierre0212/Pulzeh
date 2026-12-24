@@ -1,0 +1,27 @@
+PULZEH 2.0.0 para Windows de 64 bits
+Compilación local sin firma digital
+
+1. Extrae el ZIP y abre PULZEH.exe con tu cuenta normal de Windows.
+2. En Optimizar (Alt+8) espera cinco lecturas. Elige qué revisar.
+3. En Preferencias (Alt+7) ajusta el perfil, el tema y el movimiento.
+4. Para comparar resultados vuelve a Optimizar y pulsa Volver a medir.
+
+Qué debes revisar antes de confirmar
+
+- La limpieza elimina archivos de forma permanente. Verifica las rutas.
+  Cancelar no recupera lo eliminado. Guarda copias de tus datos.
+- Para quitar un duplicado revisa qué archivo se conservará y cuál se borrará.
+- Liberar RAM puede provocar recargas y la memoria puede volver a crecer.
+  Guarda tus documentos antes de solicitar el cierre de una aplicación.
+- Los cambios de inicio se aplican al volver a iniciar sesión. Conserva
+  el respaldo local y restaura tus cambios desde Herramientas si lo necesitas.
+- Las pruebas externas en Internet (Alt+9) generan tráfico. La comparación
+  DNS consulta www.microsoft.com y la prueba de velocidad usa Cloudflare.
+  La señal Wi-Fi puede depender del permiso de ubicación de Windows.
+- Los sensores y los contadores de tráfico dependen del equipo y sus permisos.
+  Un dato no disponible no significa cero.
+- Preferencias, historial y respaldos se guardan en la carpeta local del
+  usuario. Revisa el historial antes de exportarlo o compartirlo.
+
+Para dejar de usar PULZEH, restaura primero los ajustes de Windows que
+quieras revertir, cierra la aplicación y elimina la carpeta que extrajiste.

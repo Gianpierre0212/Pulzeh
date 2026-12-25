@@ -740,6 +740,19 @@ mod pruebas {
     }
 
     #[test]
+    fn contadores_reiniciados_no_producen_picos() {
+        let anterior = super::EstadisticasRed {
+            detalles_interfaces: vec![interfaz("Wi-Fi", 5_000)],
+            ..estadisticas(5_000)
+        };
+        let actual = super::EstadisticasRed {
+            detalles_interfaces: vec![interfaz("Wi-Fi", 120)],
+            ..estadisticas(120)
+        };
+        assert_eq!(calcular_velocidades(&anterior, &actual, 1.0), (0., 0.));
+    }
+
+    #[test]
     fn ignora_intervalos_nulos_o_interfaces_nuevas() {
         assert_eq!(
             calcular_velocidades(&estadisticas(1_000), &estadisticas(2_000), 0.0),

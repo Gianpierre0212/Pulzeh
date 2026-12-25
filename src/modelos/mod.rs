@@ -43,6 +43,10 @@ pub struct Centro {
     pub historial: crate::sistema::historial::Historial,
     pub arranque_ms: Option<u64>,
     pub historial_bateria: std::collections::VecDeque<(u8, bool)>,
+    /// Recurso seleccionado en el gráfico histórico de Inicio (CPU, RAM, GPU o red).
+    pub recurso_grafico: usize,
+    /// Flujo de revisión, selección, confirmación y resultados de Optimizar.
+    pub optimizacion: crate::sistema::plan::PlanMantenimiento,
 }
 
 impl Centro {
@@ -107,11 +111,16 @@ impl Centro {
     }
 
     pub fn registrar(&mut self, cpu: f32, ram: f32) {
+        self.registrar_en(cpu, ram, std::time::Instant::now());
+    }
+
+    /// Variante con reloj explícito para pruebas deterministas.
+    pub fn registrar_en(&mut self, cpu: f32, ram: f32, ahora: std::time::Instant) {
         for (nombre, valor, alerta) in [
             ("CPU", cpu, &mut self.alerta_cpu),
             ("RAM", ram, &mut self.alerta_ram),
         ] {
-            if alerta.actualizar(valor, self.limite) {
+            if alerta.actualizar_en_instante(valor, self.limite, ahora) {
                 let estado = if alerta.activa {
                     "Uso alto"
                 } else {
@@ -130,34 +139,76 @@ impl Centro {
     }
 }
 
+/// Tiempo mínimo que una condición debe sostenerse antes de activar o retirar un aviso.
+pub const DURACION_MINIMA_ALERTA: std::time::Duration = std::time::Duration::from_secs(5);
+/// Margen de histéresis por debajo del límite para retirar un aviso activo.
+pub const HISTERESIS_ALERTA: f32 = 5.0;
+/// Tiempo mínimo entre dos activaciones del mismo recurso para evitar avisos repetidos.
+pub const ENFRIAMIENTO_ALERTA: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[derive(Default)]
 pub struct Alerta {
     pub activa: bool,
-    seguidas: u8,
     limite: u8,
+    condicion_desde: Option<std::time::Instant>,
+    ultima_activacion: Option<std::time::Instant>,
 }
 impl Alerta {
-    // Cada recurso confirma sus propios cambios. El margen evita parpadeos cerca del límite.
-    fn actualizar(&mut self, valor: f32, limite: u8) -> bool {
+    /// Un aviso solo cambia si la condición se sostiene durante el tiempo mínimo;
+    /// la recuperación exige histéresis y una nueva activación espera al enfriamiento.
+    pub fn actualizar_en_instante(
+        &mut self,
+        valor: f32,
+        limite: u8,
+        ahora: std::time::Instant,
+    ) -> bool {
+        self.actualizar_con_reloj(
+            valor,
+            limite,
+            ahora,
+            DURACION_MINIMA_ALERTA,
+            ENFRIAMIENTO_ALERTA,
+        )
+    }
+
+    pub fn actualizar_con_reloj(
+        &mut self,
+        valor: f32,
+        limite: u8,
+        ahora: std::time::Instant,
+        duracion_minima: std::time::Duration,
+        enfriamiento: std::time::Duration,
+    ) -> bool {
         if self.limite != limite {
             self.limite = limite;
-            self.seguidas = 0;
+            self.condicion_desde = None;
         }
-        let cambiar = if self.activa {
-            valor <= f32::from(limite) - 5.
+        let cumple = if self.activa {
+            valor <= f32::from(limite) - HISTERESIS_ALERTA
         } else {
             valor >= f32::from(limite)
         };
-        if !cambiar {
-            self.seguidas = 0;
+        if !cumple {
+            self.condicion_desde = None;
             return false;
         }
-        self.seguidas += 1;
-        if self.seguidas < 3 {
+        let desde = *self.condicion_desde.get_or_insert(ahora);
+        if ahora.saturating_duration_since(desde) < duracion_minima {
             return false;
         }
-        self.seguidas = 0;
-        self.activa = !self.activa;
+        self.condicion_desde = None;
+        if self.activa {
+            self.activa = false;
+            return true;
+        }
+        if self
+            .ultima_activacion
+            .is_some_and(|anterior| ahora.saturating_duration_since(anterior) < enfriamiento)
+        {
+            return false;
+        }
+        self.activa = true;
+        self.ultima_activacion = Some(ahora);
         true
     }
 }
@@ -213,34 +264,125 @@ mod pruebas {
     use super::*;
     #[test]
     fn alertas_independientes_y_estables() {
+        use std::time::Duration;
+        let base = std::time::Instant::now();
         let mut c = Centro {
             limite: 85,
             ..Default::default()
         };
-        for _ in 0..5 {
-            c.registrar(86., 70.);
-            c.registrar(83., 90.);
+        // Un pico corto intermitente no dispara alertas.
+        for s in 0..3 {
+            c.registrar_en(86., 70., base + Duration::from_secs(s * 2));
+            c.registrar_en(83., 90., base + Duration::from_secs(s * 2 + 1));
         }
         assert!(c.avisos.is_empty());
-        for _ in 0..3 {
-            c.registrar(85., 65.);
+        assert!(!c.alerta_cpu.activa && !c.alerta_ram.activa);
+        // Cinco segundos sostenidos sí activan CPU; RAM baja no.
+        for s in 10..16 {
+            c.registrar_en(85., 65., base + Duration::from_secs(s));
         }
         assert!(c.alerta_cpu.activa && !c.alerta_ram.activa);
-        for n in [84., 85., 81., 79., 79., 83., 80., 80.] {
-            c.registrar(n, 70.);
-        }
         assert_eq!(c.avisos.len(), 1);
-        c.registrar(80., 70.);
+        // La histéresis mantiene el aviso dentro de la banda 80..85.
+        for s in 15..22 {
+            c.registrar_en(81., 70., base + Duration::from_secs(s));
+        }
+        assert!(c.alerta_cpu.activa);
+        assert_eq!(c.avisos.len(), 1);
+        // Recuperación sostenida por debajo del límite menos histéresis.
+        for s in 22..29 {
+            c.registrar_en(79., 70., base + Duration::from_secs(s));
+        }
         assert!(!c.alerta_cpu.activa);
         assert_eq!(c.avisos.len(), 2);
     }
+
+    #[test]
+    fn alerta_no_repite_aviso_cada_segundo_y_respeta_enfriamiento() {
+        use std::time::Duration;
+        let base = std::time::Instant::now();
+        let mut a = Alerta::default();
+        // Ocho segundos por encima del límite: solo una activación.
+        let mut avisos = 0;
+        for s in 0..9 {
+            if a.actualizar_con_reloj(
+                90.,
+                85,
+                base + Duration::from_secs(s),
+                Duration::from_secs(5),
+                Duration::from_secs(30),
+            ) {
+                avisos += 1;
+            }
+        }
+        assert!(a.activa);
+        assert_eq!(avisos, 1);
+        // Recuperación a los 5 s de bajar del límite menos histéresis.
+        for s in 9..16 {
+            if a.actualizar_con_reloj(
+                75.,
+                85,
+                base + Duration::from_secs(s),
+                Duration::from_secs(5),
+                Duration::from_secs(30),
+            ) {
+                avisos += 1;
+            }
+        }
+        assert!(!a.activa);
+        assert_eq!(avisos, 2);
+        // Nuevo pico dentro del enfriamiento de 30 s: no se vuelve a avisar.
+        for s in 16..25 {
+            if a.actualizar_con_reloj(
+                95.,
+                85,
+                base + Duration::from_secs(s),
+                Duration::from_secs(5),
+                Duration::from_secs(30),
+            ) {
+                avisos += 1;
+            }
+        }
+        assert!(!a.activa);
+        assert_eq!(avisos, 2);
+        // Pasado el enfriamiento y sostenido 5 s, se activa una sola vez más.
+        for s in 45..56 {
+            if a.actualizar_con_reloj(
+                95.,
+                85,
+                base + Duration::from_secs(s),
+                Duration::from_secs(5),
+                Duration::from_secs(30),
+            ) {
+                avisos += 1;
+            }
+        }
+        assert!(a.activa);
+        assert_eq!(avisos, 3);
+    }
+
     #[test]
     fn cambiar_limite_reinicia_confirmacion() {
+        use std::time::Duration;
+        let base = std::time::Instant::now();
         let mut a = Alerta::default();
-        for limite in [85, 85, 90, 90] {
-            assert!(!a.actualizar(95., limite));
+        for (s, limite) in [
+            (0, 85),
+            (1, 85),
+            (2, 90),
+            (3, 90),
+            (4, 90),
+            (5, 90),
+            (6, 90),
+            (7, 90),
+            (8, 90),
+        ] {
+            let aviso = a.actualizar_en_instante(95., limite, base + Duration::from_secs(s));
+            if limite == 85 {
+                assert!(!aviso);
+            }
         }
-        assert!(a.actualizar(95., 90));
+        assert!(a.activa);
     }
     #[test]
     fn estabiliza_altas_bajas_y_pid_reutilizado() {

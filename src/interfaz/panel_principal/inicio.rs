@@ -4,7 +4,8 @@ use crate::{
     modelos::{Centro, Vista},
     sistema::red::EstadisticasRed,
 };
-use eframe::egui::{self, Color32, RichText, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, RichText, Stroke, Ui, vec2};
+use egui_plot::{Line, Plot, PlotPoints, Points};
 
 pub(super) fn titular(t: impl Into<String>, tam: f32) -> RichText {
     static FUENTE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -27,7 +28,7 @@ pub(super) fn accion(ui: &mut Ui, t: &str) -> bool {
 }
 pub(super) fn accion_color(ui: &mut Ui, t: &str, color: Color32) -> bool {
     ui.add(
-        egui::Button::new(titular(t, 14.).color(color_fondo()))
+        egui::Button::new(titular(t, 14.).color(color_sobre_acento()))
             .fill(color)
             .min_size(vec2(136., 38.))
             .corner_radius(10),
@@ -49,12 +50,10 @@ fn abrir(ui: &mut Ui, t: &str, opcion: &str, mensaje: &mut String) {
 
 // La misma herramienta comparte acento en Inicio, el asistente y su diálogo.
 fn color_herramienta(tema: usize) -> Color32 {
-    match tema {
-        1 => color_memoria(),
-        3 => color_coral(),
-        4 => color_violeta(),
-        6 => color_rosa(),
-        _ => color_acento(),
+    if tema == 1 {
+        color_memoria()
+    } else {
+        color_acento()
     }
 }
 fn portada(
@@ -62,282 +61,462 @@ fn portada(
     c: &mut Centro,
     cpu: &std::collections::VecDeque<f32>,
     ram: &std::collections::VecDeque<f32>,
+    red: &EstadisticasRed,
+    s: &crate::sistema::muestreo::Lectura,
     discos: &sysinfo::Disks,
-) {
-    let a = &mut c.asistente;
-    let n = a.actual.map_or(0, |r| r.cantidad);
-    let revisando = a.actual.is_some() && n < 5;
-    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 193.), egui::Sense::hover());
-    let p = ui.painter_at(area);
-    p.rect_filled(area, 20, tono([14, 34, 52], [226, 245, 248]));
-    // El reloj visual es independiente de la frecuencia de muestreo.
-    let animar = !c.reducir_movimiento
-        && !c.ahorro
-        && !c.perfil.pausa_animacion(c.ahorro)
-        && a.herramienta.is_none()
-        && ui.is_rect_visible(area)
-        && ui.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false));
-    // Conserva la fase al perder el foco, minimizar o abrir una herramienta.
-    let reloj = ui.id().with("onda_diagnostico");
-    let dt = ui.input(|i| i.unstable_dt.min(0.05));
-    let fase = ui.data_mut(|datos| {
-        let valor = datos.get_temp_mut_or_default::<f32>(reloj);
-        if animar {
-            *valor = (*valor + dt * 1.65) % std::f32::consts::TAU;
-        }
-        *valor
+) -> Option<Vista> {
+    use crate::interfaz::estilos::{ESPACIO_1, ESPACIO_2, ESPACIO_3, ESPACIO_4, ESPACIO_6};
+    let mut destino = None;
+    let n = c.asistente.actual.map_or(0, |r| r.cantidad);
+    let revisando = c.asistente.actual.is_some() && n < 5;
+    let revision = c.asistente.actual.filter(|r| r.cantidad == 5);
+    let alerta = c.alerta_cpu.activa || c.alerta_ram.activa;
+
+    // Diagnóstico breve + acción principal.
+    tarjeta(ui, |ui| {
+        let a = &mut c.asistente;
+        ui.horizontal(|ui| {
+            let ancho_izq = (ui.available_width() - 170.).max(220.);
+            ui.allocate_ui_with_layout(
+                vec2(ancho_izq, 0.),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.label(
+                        RichText::new("DIAGNÓSTICO DEL EQUIPO")
+                            .size(11.5)
+                            .strong()
+                            .color(color_acento()),
+                    );
+                    let titulo = if revisando {
+                        "Revisando el equipo"
+                    } else if revision.is_some() {
+                        "Revisión lista"
+                    } else {
+                        "Revisar equipo"
+                    };
+                    ui.label(titular(titulo, 25.));
+                    let resumen = if revisando {
+                        format!(
+                            "Recopilando {} de 5 muestras de CPU, memoria y espacio libre.",
+                            n
+                        )
+                    } else if let Some(r) = revision {
+                        let estado = if alerta {
+                            "Hay un recurso por encima del umbral"
+                        } else {
+                            "CPU y memoria dentro del umbral"
+                        };
+                        format!(
+                            "{estado}. Media CPU {:.1}% · RAM {:.1}% · {} libres. {}",
+                            r.cpu,
+                            r.ram,
+                            r.libre.map_or("Disco no disponible".into(), formatear_bytes),
+                            match (c.alerta_cpu.activa, c.alerta_ram.activa) {
+                                (true, true) => "Alertas activas de CPU y RAM.",
+                                (true, false) => "Alerta activa de CPU.",
+                                (false, true) => "Alerta activa de RAM.",
+                                _ => "Sin alertas activas.",
+                            }
+                        )
+                    } else {
+                        "Cinco muestras separadas para medir CPU, memoria y almacenamiento antes de proponer cambios.".into()
+                    };
+                    ui.label(RichText::new(resumen).size(14.).color(color_secundario()));
+                    ui.add_space(ESPACIO_2);
+                    if revisando {
+                        super::super::componentes::barra_progreso(ui, n as f32 / 5., color_acento());
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            if accion(ui, if revision.is_some() { "Revisar de nuevo" } else { "Revisar equipo" }) {
+                                a.empezar();
+                                destino = Some(Vista::Optimizar);
+                            }
+                            if revision.is_some() {
+                                let ver = ui.add(
+                                    egui::Button::new(titular("Abrir Optimizar", 14.))
+                                        .min_size(vec2(132., 38.))
+                                        .corner_radius(10),
+                                );
+                                if ver.clicked() {
+                                    destino = Some(Vista::Optimizar);
+                                }
+                            }
+                        });
+                    }
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                // Indicador estático de las cinco muestras: sin animación ni ondas.
+                let (area, _) = ui.allocate_exact_size(vec2(142., 132.), egui::Sense::hover());
+                let p = ui.painter_at(area);
+                let centro = area.center();
+                let radio = 46.;
+                p.circle_stroke(centro, radio, Stroke::new(6_f32, color_pista()));
+                let fraccion = n as f32 / 5.;
+                if fraccion > 0. {
+                    let pasos = (48. * fraccion).ceil().max(1.) as usize;
+                    let arco: Vec<_> = (0..=pasos)
+                        .map(|i| {
+                            let angulo = -std::f32::consts::FRAC_PI_2
+                                + std::f32::consts::TAU * fraccion * i as f32 / pasos as f32;
+                            centro + egui::Vec2::angled(angulo) * radio
+                        })
+                        .collect();
+                    p.add(egui::Shape::line(arco, Stroke::new(6_f32, color_acento())));
+                }
+                p.text(
+                    centro + vec2(0., -7.),
+                    egui::Align2::CENTER_CENTER,
+                    format!("{n}/5"),
+                    egui::FontId::proportional(22.),
+                    color_texto(),
+                );
+                p.text(
+                    centro + vec2(0., 15.),
+                    egui::Align2::CENTER_CENTER,
+                    "muestras",
+                    egui::FontId::proportional(11.5),
+                    color_secundario(),
+                );
+            });
+        });
     });
-    if animar {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(50));
-    }
-    let centro = pos2(area.right() - area.width() * 0.19, area.center().y);
-    // Dos cintas con extremos suaves. El espacio central queda libre a cualquier escala.
-    let radio = 62_f32;
-    let margen = radio + 14.;
-    let izquierda = area.left() + area.width() * 0.61;
-    let derecha = area.right() - 22.;
-    for (inicio, fin, signo) in [
-        (izquierda, centro.x - margen, 1.),
-        (centro.x + margen, derecha, -1.),
-    ] {
-        if fin <= inicio {
-            continue;
-        }
-        for j in 0..9 {
-            let k = j as f32 / 8.;
-            let tinta = match j {
-                0 | 1 => color_coral(),
-                2..=4 => color_memoria(),
-                _ => color_acento(),
-            };
-            let puntos = (0..=48)
-                .map(|i| {
-                    let t = i as f32 / 48.;
-                    let envolvente = (std::f32::consts::PI * t).sin();
-                    let altura =
-                        envolvente * (22. * (t * 4.2 - fase + 1.6 * k).sin() + 42. * (k - 0.5));
-                    pos2(inicio + (fin - inicio) * t, centro.y + signo * altura)
-                })
-                .collect();
-            p.add(egui::Shape::line(
-                puntos,
-                Stroke::new(1.35_f32, tinta.gamma_multiply(0.32 + 0.25 * k)),
-            ));
-        }
-    }
-    p.rect_stroke(
-        area,
-        20,
-        Stroke::new(1_f32, tono([32, 73, 93], [192, 223, 228])),
-        egui::StrokeKind::Inside,
-    );
-    // La órbita es decorativa en reposo y refleja las cinco muestras durante la revisión.
-    let pista = tono([37, 70, 87], [185, 218, 222]);
-    p.circle_filled(centro, radio + 9., color_acento().gamma_multiply(0.055));
-    p.circle_stroke(centro, radio, Stroke::new(3_f32, pista));
-    let inicio = -std::f32::consts::FRAC_PI_2;
-    let angulo = if a.actual.is_none() {
-        fase
-    } else {
-        std::f32::consts::TAU * n as f32 / 5.
-    };
-    let largo = if a.actual.is_none() {
-        std::f32::consts::PI * 1.52
-    } else {
-        angulo
-    };
-    let posicion = |v: f32| centro + egui::Vec2::angled(inicio + v) * radio;
-    if largo > 0. {
-        let arco = (0..=96)
-            .map(|i| posicion(angulo - largo + largo * i as f32 / 96.))
-            .collect();
-        p.add(egui::Shape::line(arco, Stroke::new(3_f32, color_acento())));
-        p.circle_filled(posicion(angulo - largo), 1.5, color_acento());
-    }
-    if n < 5 {
-        p.circle_filled(posicion(angulo), 7., color_superficie());
-        p.circle_filled(posicion(angulo), 4.5, color_coral());
-    }
-    p.circle_filled(centro, 53., tono([15, 34, 48], [255, 255, 255]));
-    let puntos = if n == 5 {
-        vec![(-21., 0.), (-5., 15.), (23., -15.)]
-    } else {
-        vec![
-            (-33., 1.),
-            (-18., 1.),
-            (-9., -16.),
-            (3., 21.),
-            (14., -7.),
-            (21., 1.),
-            (33., 1.),
-        ]
-    };
-    p.add(egui::Shape::line(
-        puntos
-            .into_iter()
-            .map(|(x, y)| centro + vec2(x, y))
-            .collect(),
-        Stroke::new(4_f32, color_acento()),
-    ));
-    let interior = egui::Rect::from_min_max(
-        area.min + vec2(24., 18.),
-        pos2(area.left() + area.width() * 0.60, area.bottom() - 10.),
-    );
-    {
-        let mut contenido = ui.new_child(egui::UiBuilder::new().max_rect(interior));
-        let ui = &mut contenido;
-        ui.label(titular("DIAGNÓSTICO DEL SISTEMA", 12.).color(color_acento()));
-        let titulo = if revisando {
-            "Analizando el equipo"
-        } else if n == 5 {
-            "Revisión completada"
-        } else {
-            "Tu equipo en tiempo real"
-        };
-        ui.label(titular(titulo, 28.));
-        let descripcion = if revisando {
+
+    ui.add_space(ESPACIO_4);
+
+    // Resumen: CPU, memoria, disco y red actuales, sin valores inventados.
+    let libre = crate::sistema::asistente::espacio_libre(discos);
+    let tarjetas: [(&str, String, String, Color32); 4] = [
+        (
+            "Procesador",
+            cpu.back()
+                .map_or("No disponible".into(), |v| format!("{v:.1}%")),
             format!(
-                "{} de 5 muestras   ·   CPU, memoria y espacio disponible",
-                n
-            )
-        } else if let Some(r) = a.actual {
-            format!(
-                "CPU media {:.1}%   ·   RAM media {:.1}%   ·   {}",
-                r.cpu,
-                r.ram,
-                r.libre.map_or("Disco sin datos".into(), |b| format!(
-                    "{} libres",
-                    formatear_bytes(b)
-                ))
-            )
-        } else {
-            "Revisa CPU, memoria y espacio libre en cinco muestras.".into()
-        };
-        ui.label(RichText::new(descripcion).color(color_secundario()));
-        ui.add_space(4.);
-        if revisando {
-            super::super::componentes::barra_progreso(ui, n as f32 / 5., color_acento());
-        } else if accion(
-            ui,
-            if n == 5 {
-                "Volver a medir"
-            } else {
-                "Optimizar equipo"
-            },
-        ) {
-            a.empezar();
-        }
-    }
-    if let Some(r) = a.actual.filter(|r| r.cantidad == 5) {
-        let alto = r.cpu.max(r.ram) >= c.limite as f32;
-        let texto = if r.libre.is_some_and(|v| v < 5_000_000_000) {
-            "Quedan menos de 5 GB en la unidad del sistema. Revisa Almacenamiento."
-        } else if alto && r.ram >= r.cpu {
-            "Uso alto de memoria. Revisa las aplicaciones que más RAM utilizan."
-        } else if alto {
-            "Uso alto de CPU. Revisa qué procesos están ocupando el procesador."
-        } else {
-            "CPU y RAM por debajo del umbral durante esta revisión."
-        };
-        ui.label(texto);
-        if let Some(prev) = a.anterior {
-            ui.colored_label(color_acento(),format!("Cambio frente a la revisión anterior    CPU {:+.1} puntos    ·    RAM {:+.1} puntos",r.cpu-prev.cpu,r.ram-prev.ram));
-        }
-    }
-    ui.add_space(4.);
-    ui.columns(4, |cols| {
-        let gpu = color_violeta();
-        let sin_serie = std::collections::VecDeque::new();
-        for (i, (titulo, valor, color, serie)) in [
-            ("Procesador", cpu.back().copied(), color_acento(), cpu),
-            ("Memoria", ram.back().copied(), color_memoria(), ram),
-            ("Motor GPU", c.motor, gpu, &c.historial_gpu),
-            (
-                "Disco libre",
-                crate::sistema::asistente::espacio_libre(discos).map(|b| b as f32 / 1000000000.),
-                color_coral(),
-                &sin_serie,
+                "Uso actual · media revisión {:.1}%",
+                revision.map_or(0., |r| r.cpu)
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            tarjeta(&mut cols[i], |ui| {
+            color_acento(),
+        ),
+        (
+            "Memoria",
+            ram.back()
+                .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+            format!("{:.2} GB disponibles", s.disponible as f64 / 1e9),
+            color_memoria(),
+        ),
+        (
+            "Almacenamiento",
+            libre.map_or("No disponible".into(), formatear_bytes),
+            "Libres en la unidad del sistema".into(),
+            color_acento(),
+        ),
+        (
+            "Red",
+            format!("↓ {}", formatear_velocidad_red(red.descarga_bytes_segundo)),
+            if red.interfaces == 0 {
+                format!(
+                    "↑ {} · sin interfaces",
+                    formatear_velocidad_red(red.subida_bytes_segundo)
+                )
+            } else {
+                format!(
+                    "↑ {} · {} interfaz(es)",
+                    formatear_velocidad_red(red.subida_bytes_segundo),
+                    red.interfaces
+                )
+            },
+            color_memoria(),
+        ),
+    ];
+    ui.columns(4, |cols| {
+        for (ui, (titulo, valor, nota, color)) in cols.iter_mut().zip(tarjetas) {
+            tarjeta(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.painter()
                         .circle_filled(ui.cursor().min + vec2(4., 9.), 3.5, color);
                     ui.add_space(13.);
-                    ui.label(RichText::new(titulo).size(14.).color(color_secundario()));
-                });
-                let texto = valor.map_or_else(
-                    || {
-                        if i == 3 {
-                            if n == 5 {
-                                "Sin datos".into()
-                            } else {
-                                "—".into()
-                            }
-                        } else {
-                            "—".into()
-                        }
-                    },
-                    |v| {
-                        if i == 3 {
-                            format!("{v:.1} GB")
-                        } else {
-                            format!("{v:.1}%")
-                        }
-                    },
-                );
-                ui.label(titular(texto, 26.));
-                let (rect, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 20.), egui::Sense::hover());
-                let p = ui.painter_at(rect);
-                if serie.len() > 1 {
-                    let linea: Vec<_> = serie
-                        .iter()
-                        .enumerate()
-                        .map(|(j, v)| {
-                            pos2(
-                                rect.left()
-                                    + j as f32 * (rect.width() - 3.) / (serie.len() - 1) as f32,
-                                rect.bottom() - 1. - v * 0.18,
-                            )
-                        })
-                        .collect();
-                    for tramo in linea.windows(2) {
-                        p.add(egui::Shape::convex_polygon(
-                            vec![
-                                tramo[0],
-                                tramo[1],
-                                pos2(tramo[1].x, rect.bottom()),
-                                pos2(tramo[0].x, rect.bottom()),
-                            ],
-                            color.gamma_multiply(0.12),
-                            Stroke::NONE,
-                        ));
-                    }
-                    if let Some(&ultimo) = linea.last() {
-                        p.circle_filled(ultimo, 2.8, color);
-                    }
-                    p.add(egui::Shape::line(linea, Stroke::new(1.8_f32, color)));
-                } else {
-                    p.text(
-                        rect.left_center(),
-                        egui::Align2::LEFT_CENTER,
-                        if i == 3 {
-                            "Unidad del sistema"
-                        } else {
-                            "En vivo"
-                        },
-                        egui::FontId::proportional(12.),
-                        color,
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(titulo).size(12.5).color(color_secundario()),
+                        )
+                        .truncate(),
                     );
-                }
+                });
+                ui.add(egui::Label::new(titular(valor, 20.)).truncate());
+                ui.add(
+                    egui::Label::new(RichText::new(nota).size(11.5).color(color_secundario()))
+                        .truncate(),
+                );
             });
         }
     });
+
+    ui.add_space(ESPACIO_6);
+
+    // Gráfico histórico con selector de recurso. La rueda no cambia los ejes.
+    let (recursos, colores) = (
+        ["CPU", "RAM", "GPU", "Red"],
+        [
+            color_acento(),
+            color_memoria(),
+            color_acento(),
+            color_memoria(),
+        ],
+    );
+    if c.recurso_grafico >= recursos.len() {
+        c.recurso_grafico = 0;
+    }
+    tarjeta(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular("Historial reciente", 17.));
+            ui.add_space(ESPACIO_2);
+            for (i, nombre) in recursos.iter().enumerate() {
+                ui.selectable_value(&mut c.recurso_grafico, i, *nombre);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let valor = match c.recurso_grafico {
+                    0 => cpu
+                        .back()
+                        .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+                    1 => ram
+                        .back()
+                        .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+                    2 => c
+                        .motor
+                        .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+                    _ => c
+                        .red
+                        .back()
+                        .map_or("No disponible".into(), |(b, _)| formatear_velocidad_red(*b)),
+                };
+                ui.label(
+                    RichText::new(valor)
+                        .size(13.)
+                        .strong()
+                        .color(colores[c.recurso_grafico]),
+                );
+            });
+        });
+        let seleccionado = c.recurso_grafico;
+        let (puntos, maximo, sufijo): (Vec<[f64; 2]>, f64, &str) = match seleccionado {
+            0 => (
+                cpu.iter()
+                    .enumerate()
+                    .map(|(i, v)| [i as f64, *v as f64])
+                    .collect(),
+                100.,
+                "%",
+            ),
+            1 => (
+                ram.iter()
+                    .enumerate()
+                    .map(|(i, v)| [i as f64, *v as f64])
+                    .collect(),
+                100.,
+                "%",
+            ),
+            2 => (
+                c.historial_gpu
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| [i as f64, *v as f64])
+                    .collect(),
+                100.,
+                "%",
+            ),
+            _ => (
+                c.red
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (bajada, _))| [i as f64, bajada * 8. / 1e6])
+                    .collect(),
+                100_f64.max(
+                    c.red
+                        .iter()
+                        .map(|(bajada, _)| bajada * 8. / 1e6)
+                        .fold(0., f64::max),
+                ),
+                " Mbps",
+            ),
+        };
+        let ultimo_x = puntos.len().saturating_sub(1).max(1) as f64;
+        let etiqueta = "Muestras reales del periodo visible; sin interpolación";
+        if puntos.len() < 2 {
+            ui.add_space(ESPACIO_1);
+            ui.label(
+                RichText::new("Aún no hay suficientes muestras para dibujar este recurso.")
+                    .size(13.)
+                    .color(color_secundario()),
+            );
+        } else {
+            let nombre = recursos[seleccionado];
+            let plot = Plot::new(("historial_inicio", seleccionado))
+                .height(168.)
+                .show_background(false)
+                .default_y_bounds(0.0, maximo)
+                .default_x_bounds(0.0, ultimo_x)
+                .show_axes([false, true])
+                .show_grid([true, true])
+                .y_axis_formatter(move |marca, _| format!("{:.0}{sufijo}", marca.value))
+                .allow_scroll(false)
+                .allow_zoom(false)
+                .allow_drag(false)
+                .allow_double_click_reset(false)
+                .show_x(false)
+                .show_y(false)
+                .cursor_color(Color32::TRANSPARENT);
+            plot.show(ui, |plot| {
+                plot.line(
+                    Line::new(nombre, PlotPoints::from(puntos.clone()))
+                        .color(colores[seleccionado])
+                        .width(2.2_f32)
+                        .fill(0.0_f32)
+                        .fill_alpha(0.16_f32),
+                );
+                if let Some(ultimo) = puntos.last() {
+                    plot.points(
+                        Points::new("Última muestra", vec![*ultimo])
+                            .color(colores[seleccionado])
+                            .radius(3.8_f32),
+                    );
+                }
+                plot.text(
+                    egui_plot::Text::new(
+                        nombre,
+                        egui_plot::PlotPoint::new(ultimo_x * 0.03, maximo * 0.9),
+                        RichText::new(format!(
+                            "{nombre} · {}",
+                            match seleccionado {
+                                0 => cpu
+                                    .back()
+                                    .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+                                1 => ram
+                                    .back()
+                                    .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+                                2 => c
+                                    .motor
+                                    .map_or("No disponible".into(), |v| format!("{v:.1}%")),
+                                _ => c.red.back().map_or("No disponible".into(), |(b, _)| {
+                                    formatear_velocidad_red(*b)
+                                }),
+                            }
+                        ))
+                        .size(11.5)
+                        .color(color_secundario()),
+                    )
+                    .anchor(egui::Align2::LEFT_TOP),
+                );
+            });
+            ui.label(RichText::new(etiqueta).size(11.5).color(color_secundario()));
+        }
+    });
+
+    ui.add_space(ESPACIO_3);
+
+    // Hasta tres hallazgos ordenados por impacto observado, sin puntuación inventada.
+    let mut hallazgos: Vec<(u8, &str, String, &'static str)> = Vec::new();
+    let limite = f32::from(c.limite);
+    if let Some(r) = revision {
+        if r.ram >= limite {
+            hallazgos.push((
+                3,
+                "Memoria alta",
+                format!(
+                    "Media {:.1}% en 5 muestras (umbral {}%). Revisa las aplicaciones que más RAM usan; el recorte puede recargar páginas.",
+                    r.ram, c.limite
+                ),
+                "Revisar en Optimizar",
+            ));
+        }
+        if r.cpu >= limite {
+            hallazgos.push((
+                3,
+                "Procesador ocupado",
+                format!(
+                    "Media {:.1}% en 5 muestras (umbral {}%). Comprueba qué procesos consumen CPU antes de cambiar prioridades.",
+                    r.cpu, c.limite
+                ),
+                "Revisar en Optimizar",
+            ));
+        }
+        if r.libre.is_some_and(|b| b < 5_000_000_000) {
+            hallazgos.push((
+                2,
+                "Poco espacio libre",
+                format!(
+                    "Quedan {} en la unidad del sistema. Revisa temporales y archivos grandes.",
+                    r.libre.map_or("—".into(), formatear_bytes)
+                ),
+                "Abrir Almacenamiento",
+            ));
+        }
+    } else if revisando {
+        hallazgos.push((
+            1,
+            "Revisión en curso",
+            format!(
+                "Muestras {} de 5. El diagnóstico se completa cuando termine la revisión.",
+                n
+            ),
+            "Ver progreso",
+        ));
+    }
+    if red.interfaces == 0 {
+        hallazgos.push((
+            2,
+            "Red sin interfaces",
+            "Windows no informa de interfaces de red. Revisa el diagnóstico de Internet.".into(),
+            "Abrir Internet",
+        ));
+    }
+    hallazgos.sort_by_key(|a| std::cmp::Reverse(a.0));
+    hallazgos.truncate(3);
+    tarjeta(ui, |ui| {
+        ui.label(titular("Hallazgos", 17.));
+        if hallazgos.is_empty() {
+            ui.add_space(ESPACIO_1);
+            ui.label(
+                RichText::new("Sin hallazgos prioritarios con las muestras actuales. Los datos ausentes se muestran como «No disponible».")
+                    .size(13.5)
+                    .color(color_secundario()),
+            );
+        }
+        for (indice, (_, titulo, detalle, accion_txt)) in hallazgos.iter().enumerate() {
+            if indice > 0 {
+                ui.separator();
+            }
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(titular(*titulo, 15.5).color(color_texto()));
+                    ui.label(RichText::new(detalle).size(13.).color(color_secundario()));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if accion(ui, accion_txt) {
+                        destino = Some(match *accion_txt {
+                            "Abrir Almacenamiento" => Vista::Espacio,
+                            "Abrir Internet" => Vista::Internet,
+                            _ => Vista::Optimizar,
+                        });
+                    }
+                });
+            });
+        }
+    });
+    if let Some(r) = revision
+        && let Some(prev) = c.asistente.anterior
+    {
+        ui.add_space(ESPACIO_2);
+        ui.label(
+            RichText::new(format!(
+                "Cambio frente a la revisión anterior · CPU {:+.1} puntos · RAM {:+.1} puntos",
+                r.cpu - prev.cpu,
+                r.ram - prev.ram
+            ))
+            .size(12.5)
+            .color(color_secundario()),
+        );
+    }
+    destino
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -353,7 +532,7 @@ pub(super) fn inicio(
 ) -> Option<Vista> {
     let mut destino = None;
     let previo = c.asistente.actual.map(|v| v.cantidad);
-    portada(ui, c, cpu, ram, discos);
+    destino = portada(ui, c, cpu, ram, red, s, discos).or(destino);
     if previo != Some(0)
         && c.asistente.actual.is_some_and(|r| r.cantidad == 0)
         && c.asistente.herramienta.is_none()
@@ -412,21 +591,24 @@ pub(super) fn inicio(
             let teclado = enfocado
                 && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
             let activo = res.hovered() || enfocado;
-            let avance = if c.reducir_movimiento {
+            let sin_movimiento =
+                c.reducir_movimiento || c.ahorro || c.perfil.pausa_animacion(c.ahorro);
+            let avance = if sin_movimiento {
                 f32::from(activo)
             } else {
-                ui.ctx().animate_bool_with_time(res.id, activo, 0.16)
+                ui.ctx()
+                    .animate_bool_with_time(res.id, activo, DURACION_MOVIMIENTO)
             };
             let p = ui.painter_at(r);
-            p.rect_filled(r, 16, color_superficie());
+            p.rect_filled(r, 12, color_superficie());
             p.rect_filled(
                 r,
-                16,
-                color.gamma_multiply(if activo { 0.15 } else { 0.045 }),
+                12,
+                color.gamma_multiply(if activo { 0.10 } else { 0.03 }),
             );
             p.rect_stroke(
                 r,
-                16,
+                12,
                 Stroke::new(
                     if enfocado { 2.0_f32 } else { 1.0_f32 },
                     if activo {
@@ -519,8 +701,8 @@ pub(super) fn inicio(
         )
         .frame(
             egui::Frame::new()
-                .inner_margin(22)
-                .corner_radius(20)
+                .inner_margin(20)
+                .corner_radius(12)
                 .fill(color_superficie())
                 .stroke(Stroke::new(1.0_f32, color_borde())),
         )
@@ -1058,7 +1240,7 @@ pub(super) fn sensores(ui: &mut Ui, t: &Tareas) {
                         ui.weak(format!("Origen: {} · IOCTL nativo", sensor.origen));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(titular(&sensor.valor, 21.).color(color_rosa()));
+                        ui.label(titular(&sensor.valor, 21.).color(color_memoria()));
                     });
                 });
             });
@@ -1342,22 +1524,22 @@ fn asistente(
             a.refrescar = None;
         }
     }
-    let violeta = color_violeta();
+    let realce = color_acento();
     let marco = egui::Frame::new()
-        .fill(tono([21, 29, 51], [244, 242, 255]))
-        .stroke(Stroke::new(1_f32, tono([60, 68, 104], [204, 198, 233])))
-        .corner_radius(19)
-        .inner_margin(18);
+        .fill(color_superficie_suave())
+        .stroke(Stroke::new(1_f32, color_borde()))
+        .corner_radius(12)
+        .inner_margin(16);
     marco.show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(44., 44.), egui::Sense::hover());
             let p = ui.painter();
-            p.rect_filled(r, 14, violeta.gamma_multiply(0.14));
+            p.rect_filled(r, 8, realce.gamma_multiply(0.14));
             for (x, h, color) in [
                 (-12., 4., color_acento()),
                 (-6., 9., color_memoria()),
-                (0., 13., violeta),
+                (0., 13., realce),
                 (6., 7., color_memoria()),
                 (12., 3., color_acento()),
             ] {
@@ -1378,11 +1560,11 @@ fn asistente(
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::Frame::new()
-                    .fill(violeta.gamma_multiply(0.1))
-                    .corner_radius(15)
+                    .fill(realce.gamma_multiply(0.1))
+                    .corner_radius(8)
                     .inner_margin(egui::Margin::symmetric(12, 5))
                     .show(ui, |ui| {
-                        ui.label(titular("Análisis local", 12.).color(violeta));
+                        ui.label(titular("Análisis local", 12.).color(realce));
                     });
             });
         });
@@ -1392,11 +1574,11 @@ fn asistente(
         let foco = ui.memory(|m| m.has_focus(id));
         egui::Frame::new()
             .fill(color_fondo())
-            .corner_radius(13)
+            .corner_radius(8)
             .inner_margin(6)
             .stroke(Stroke::new(
                 1_f32,
-                if foco { violeta } else { color_borde() },
+                if foco { realce } else { color_borde() },
             ))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1419,7 +1601,7 @@ fn asistente(
                         .add_sized(
                             [126., 40.],
                             egui::Button::new(titular(etiqueta, 14.).color(color_fondo()))
-                                .fill(violeta)
+                                .fill(realce)
                                 .corner_radius(10),
                         )
                         .clicked()
@@ -1439,7 +1621,7 @@ fn asistente(
                 if ui
                     .add(
                         egui::Button::new(RichText::new(texto).size(13.).color(color))
-                            .corner_radius(16)
+                            .corner_radius(8)
                             .fill(color.gamma_multiply(0.085))
                             .stroke(Stroke::new(1_f32, color.gamma_multiply(0.2))),
                     )
@@ -1487,7 +1669,7 @@ fn asistente(
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(titular(pregunta, 17.).color(violeta));
+                        ui.label(titular(pregunta, 17.).color(realce));
                     });
                     ui.label(respuesta);
                     let acciones = [

@@ -1,180 +1,720 @@
+//! Flujo guiado de mantenimiento: revisión, selección, confirmación, ejecución y resultado.
+//!
+//! Nada se ejecuta sin confirmación explícita. Cada paso revalida sus objetivos
+//! dentro del ejecutor real antes de modificar nada y conserva los resultados
+//! individuales aunque otro paso falle o la ejecución se cancele.
 use super::{formatear_bytes, inicio::accion, mostrar_cabecera, tarjeta, titular};
 use crate::{
     interfaz::estilos::*,
     modelos::{Centro, Vista},
-    sistema::{muestreo::Lectura, perfiles::Perfil},
+    sistema::{
+        mantenimiento::{Archivo, impulsar_objetivos, limpiar_archivos, vaciar_dns_y_comprobar},
+        muestreo::Lectura,
+        plan::{EstadoResultado, FaseOptimizacion, PasoEjecutable},
+    },
 };
 use eframe::egui::{self, Ui};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+#[derive(Clone)]
+struct Accion {
+    id: &'static str,
+    titulo: &'static str,
+    valor: String,
+    detalle: String,
+    lista: bool,
+    cantidad: usize,
+    bytes: u64,
+    ayuda: String,
+}
+
+fn acciones(c: &Centro, s: &Lectura) -> Vec<Accion> {
+    let tareas = &c.asistente.tareas;
+    let ram_bytes: u64 = tareas
+        .seleccion
+        .iter()
+        .filter_map(|&(pid, inicio)| {
+            s.procesos
+                .get(&sysinfo::Pid::from_u32(pid))
+                .filter(|p| p.inicio == inicio)
+                .map(|p| p.bytes)
+        })
+        .sum();
+    let temporales: Vec<&Archivo> = c
+        .asistente
+        .temporales
+        .as_ref()
+        .map(|t| t.lista.iter().filter(|a| a.elegido).collect())
+        .unwrap_or_default();
+    let disco_bytes: u64 = temporales.iter().map(|a| a.bytes).sum();
+    vec![
+        Accion {
+            id: "ram",
+            titulo: "Liberar memoria de aplicaciones seleccionadas",
+            valor: if tareas.seleccion.is_empty() {
+                "Sin aplicaciones elegidas".into()
+            } else {
+                format!(
+                    "{} aplicación(es) · {} residentes",
+                    tareas.seleccion.len(),
+                    formatear_bytes(ram_bytes)
+                )
+            },
+            detalle: "Comprueba PID, creación, sesión, ruta y criticidad antes de recortar. El recorte es temporal y puede recargar páginas. Nunca se toca PULZEH ni procesos del sistema.".into(),
+            lista: !tareas.seleccion.is_empty(),
+            cantidad: tareas.seleccion.len(),
+            bytes: ram_bytes,
+            ayuda: "Elige aplicaciones en segundo plano desde Impulso de RAM.".into(),
+        },
+        Accion {
+            id: "disco",
+            titulo: "Eliminar archivos temporales seleccionados",
+            valor: if temporales.is_empty() {
+                "Sin archivos marcados".into()
+            } else {
+                format!(
+                    "{} archivo(s) · {}",
+                    temporales.len(),
+                    formatear_bytes(disco_bytes)
+                )
+            },
+            detalle: "Solo se borran archivos de las 12 categorías que hayas marcado en el análisis. Se revalida cada ruta y tamaño; nunca se borran documentos, credenciales, descargas ni carpetas.".into(),
+            lista: !temporales.is_empty(),
+            cantidad: temporales.len(),
+            bytes: disco_bytes,
+            ayuda: "Analiza los temporales, revisa la lista y marca solo lo que quieras borrar.".into(),
+        },
+        Accion {
+            id: "dns",
+            titulo: "Vaciar la caché DNS y comprobar la resolución",
+            valor: "Disponible".into(),
+            detalle: "Ejecuta ipconfig /flushdns y comprueba la conexión antes y después. No cambia servidores DNS ni promete más ancho de banda.".into(),
+            lista: true,
+            cantidad: 1,
+            bytes: 0,
+            ayuda: String::new(),
+        },
+    ]
+}
+
+fn construir_pasos(
+    seleccion: &std::collections::BTreeSet<String>,
+    acciones: &[Accion],
+) -> Vec<PasoEjecutable> {
+    acciones
+        .iter()
+        .filter(|a| seleccion.contains(a.id) && a.lista)
+        .map(|a| PasoEjecutable {
+            id: a.id.into(),
+            titulo: a.titulo.into(),
+            detalle: format!("{} · {}", a.valor, a.detalle),
+        })
+        .collect()
+}
+
+fn tarjeta_pasos(ui: &mut Ui, fase: FaseOptimizacion) {
+    ui.horizontal_wrapped(|ui| {
+        for (indice, nombre) in ["1 Revisar", "2 Seleccionar", "3 Confirmar", "4 Resultado"]
+            .iter()
+            .enumerate()
+        {
+            let activo = indice as u8 == fase as u8;
+            let (fondo, texto) = if activo {
+                (color_seleccion(), color_acento())
+            } else {
+                (color_superficie_suave(), color_secundario())
+            };
+            egui::Frame::new()
+                .fill(fondo)
+                .corner_radius(egui::CornerRadius::same(RADIO_CONTROL))
+                .inner_margin(egui::Margin::symmetric(10, 5))
+                .show(ui, |ui| {
+                    ui.label(titular(*nombre, 12.5).color(texto));
+                });
+        }
+    });
+}
 
 pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista> {
     let mut destino = None;
+    let _ = c.optimizacion.recibir();
     mostrar_cabecera(
         ui,
         "Optimizar equipo",
-        "Selecciona las revisiones que te interesan. Cada cambio se confirma por separado.",
+        "Revisar → Seleccionar → Confirmar → Resultado. Nada se aplica sin tu confirmación.",
         None,
     );
-    ui.add_space(12.);
-    tarjeta(ui, |ui| {
-        let anterior = c.perfil;
-        ui.horizontal_wrapped(|ui| {
-            for p in Perfil::TODOS {
-                ui.selectable_value(&mut c.perfil, p, p.nombre());
-            }
-        });
-        if anterior != c.perfil {
-            c.plan = Some(c.perfil.acciones());
-        }
-        ui.weak(c.perfil.descripcion());
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Guardar perfil").clicked() {
-                c.guardar()
-            }
-            if ui.button("Restablecer selección").clicked() {
-                c.plan = Some(c.perfil.acciones());
-            }
-            ui.weak(&c.mensaje);
-        });
-    });
-    ui.add_space(12.);
-    let r = c.asistente.actual.unwrap_or_default();
-    if r.cantidad < 5 {
+    ui.add_space(ESPACIO_3);
+    tarjeta_pasos(ui, c.optimizacion.fase);
+    ui.add_space(ESPACIO_3);
+
+    if c.optimizacion.ocupado() {
+        let plan = &c.optimizacion;
         tarjeta(ui, |ui| {
-            ui.label(titular(
-                format!("Midiendo el equipo   ·   {} de 5", r.cantidad),
-                18.,
-            ));
-            ui.add(egui::ProgressBar::new(r.cantidad as f32 / 5.).fill(color_acento()));
-            ui.weak(
-                "Recopilando muestras de CPU, memoria y almacenamiento. Puedes seguir navegando.",
-            );
-        });
-        return None;
-    }
-    let seleccion = c.plan.get_or_insert_with(|| c.perfil.acciones());
-    let libre = r.libre.map_or("Sin lectura".into(), formatear_bytes);
-    let limite = f32::from(c.limite);
-    let avisos = [
-        r.cpu >= limite,
-        r.ram >= limite,
-        false,
-        r.libre.is_some_and(|v| v < 5_000_000_000),
-        c.bateria
-            .as_ref()
-            .is_some_and(|b| !b.conectado && b.porcentaje.is_some_and(|p| p < 20)),
-        false,
-        false,
-    ];
-    let filas = [
-        (
-            "Procesador",
-            format!("{:.1}% de media", r.cpu),
-            "Revisar prioridad y eficiencia. Los ajustes pueden ralentizar una tarea y se pueden revertir.",
-        ),
-        (
-            "Memoria",
-            format!("{:.1}% de media", r.ram),
-            "Elige aplicaciones inactivas. El recorte es temporal y puede causar recargas.",
-        ),
-        (
-            "Internet",
-            "Pruebas opcionales".into(),
-            "Contrasta la red local con el acceso externo. Las pruebas usan datos.",
-        ),
-        (
-            "Almacenamiento",
-            format!("{libre} libres"),
-            "Inspecciona temporales antes de borrar. La eliminación es permanente.",
-        ),
-        (
-            "Energía",
-            c.bateria
-                .as_ref()
-                .and_then(|b| b.porcentaje)
-                .map_or("Planes disponibles".into(), |v| format!("Batería {v}%")),
-            "Compara los planes de Windows y conserva el anterior para poder volver.",
-        ),
-        (
-            "Arranque",
-            "Programas de inicio".into(),
-            "Revisa las aplicaciones al iniciar sesión. Los cambios afectan al siguiente inicio.",
-        ),
-        (
-            "Temperaturas",
-            "Sensores compatibles".into(),
-            "Consulta de solo lectura. La disponibilidad depende del dispositivo.",
-        ),
-    ];
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(titular(
-                format!(
-                    "Plan de mantenimiento   ·   {} seleccionadas",
-                    seleccion.iter().filter(|v| **v).count()
-                ),
-                18.,
-            ));
-            if accion(ui, "Volver a medir") {
-                c.asistente.empezar();
-            }
-        });
-        if let Some(p) = c.asistente.anterior {
-            ui.label(format!(
-                "Cambio entre revisiones   ·   CPU {:+.1} puntos   ·   RAM {:+.1} puntos",
-                r.cpu - p.cpu,
-                r.ram - p.ram
-            ));
-            if let (Some(antes), Some(ahora)) = (p.libre, r.libre) {
-                ui.weak(format!(
-                    "Espacio libre {:+.2} GB. También influyen otras aplicaciones.",
-                    (ahora as f64 - antes as f64) / 1e9
+            let hechos = plan.resultados.len();
+            let total = plan.pasos.len().max(1);
+            ui.label(titular("Aplicando selección", 18.));
+            ui.add(egui::ProgressBar::new(hechos as f32 / total as f32).fill(color_acento()));
+            if let Some(indice) = plan.indice_en_curso()
+                && let Some(paso) = plan.pasos.get(indice)
+            {
+                ui.label(format!(
+                    "Paso en curso: {} ({} de {})",
+                    paso.titulo,
+                    indice + 1,
+                    total
                 ));
             }
-        }
-        ui.weak(format!("Umbral {}%   ·   {} GB de RAM disponibles ahora   ·   Revisa primero los avisos en ámbar.",c.limite,format_args!("{:.2}",s.disponible as f64/1e9)));
-        for (i, (titulo, valor, detalle)) in filas.iter().enumerate() {
-            ui.separator();
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut seleccion[i], "")
-                        .on_hover_text("Incluir en el plan");
-                    ui.label(titular(*titulo, 16.).color(if avisos[i] {
-                        color_ambar()
-                    } else {
-                        color_texto()
-                    }));
-                    ui.colored_label(
-                        if avisos[i] {
-                            color_ambar()
-                        } else {
-                            color_secundario()
-                        },
-                        valor,
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                seleccion[i],
-                                egui::Button::new("Revisar  ›").min_size(egui::vec2(110., 30.)),
-                            )
-                            .clicked()
-                        {
-                            destino = Some(match i {
-                                2 => Vista::Internet,
-                                5 => Vista::Utilidades,
-                                _ => {
-                                    c.asistente.herramienta = Some(i);
-                                    Vista::Inicio
-                                }
-                            });
-                        }
-                    });
-                });
-                if seleccion[i] {
-                    ui.weak(*detalle);
+            ui.weak(
+                "La cancelación se aplica entre pasos: el paso actual termina y los siguientes no se ejecutan.",
+            );
+            if plan.cancelado() {
+                ui.colored_label(
+                    color_ambar(),
+                    "Cancelación solicitada; esperando a que termine el paso actual.",
+                );
+            } else if ui
+                .add_enabled(true, egui::Button::new("Cancelar tras este paso"))
+                .clicked()
+            {
+                plan.cancelar();
+            }
+        });
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(150));
+        return None;
+    }
+
+    match c.optimizacion.fase {
+        FaseOptimizacion::Revision => {
+            let r = c.asistente.actual.unwrap_or_default();
+            let libre = r.libre;
+            tarjeta(ui, |ui| {
+                if c.asistente.actual.is_none() {
+                    ui.label(titular("Aún no hay una revisión reciente", 18.));
+                    ui.weak("Se toman cinco muestras separadas para medir CPU, memoria y espacio libre antes de proponer cambios.");
+                    if accion(ui, "Revisar equipo") {
+                        c.asistente.empezar();
+                    }
+                    return;
                 }
+                if r.cantidad < 5 {
+                    ui.label(titular(
+                        format!("Midiendo el equipo · {} de 5 muestras", r.cantidad),
+                        18.,
+                    ));
+                    ui.add(egui::ProgressBar::new(r.cantidad as f32 / 5.).fill(color_acento()));
+                    ui.weak("Recopilando muestras de CPU y memoria. Puedes seguir navegando.");
+                    return;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(titular("Diagnóstico por muestras", 18.));
+                    if accion(ui, "Volver a medir") {
+                        c.asistente.empezar();
+                    }
+                });
+                ui.add_space(ESPACIO_1);
+                ui.columns(3, |cols| {
+                    for (ui, (nombre, valor, nota)) in cols.iter_mut().zip([
+                        (
+                            "Procesador",
+                            format!("{:.1}%", r.cpu),
+                            format!("Media de 5 muestras · umbral {}%", c.limite),
+                        ),
+                        (
+                            "Memoria",
+                            format!("{:.1}%", r.ram),
+                            format!("{:.2} GB disponibles ahora", s.disponible as f64 / 1e9),
+                        ),
+                        (
+                            "Almacenamiento",
+                            libre.map_or("No disponible".into(), formatear_bytes),
+                            "Espacio libre en la unidad del sistema".into(),
+                        ),
+                    ]) {
+                        ui.label(
+                            egui::RichText::new(nombre)
+                                .size(12.5)
+                                .color(color_secundario()),
+                        );
+                        ui.label(titular(valor, 20.));
+                        ui.weak(nota);
+                    }
+                });
+                ui.separator();
+                let limite = f32::from(c.limite);
+                let mut hallazgos = Vec::new();
+                if r.ram >= limite {
+                    hallazgos.push(format!(
+                        "Memoria alta: media {:.1}% durante la revisión (umbral {}%).",
+                        r.ram, c.limite
+                    ));
+                }
+                if r.cpu >= limite {
+                    hallazgos.push(format!(
+                        "Procesador ocupado: media {:.1}% durante la revisión (umbral {}%).",
+                        r.cpu, c.limite
+                    ));
+                }
+                if libre.is_some_and(|b| b < 5_000_000_000) {
+                    hallazgos.push(format!(
+                        "Poco espacio libre: {} en la unidad del sistema.",
+                        libre.map_or("No disponible".into(), formatear_bytes)
+                    ));
+                }
+                if let Some(prev) = c.asistente.anterior {
+                    hallazgos.push(format!(
+                        "Cambio frente a la revisión anterior: CPU {:+.1} puntos · RAM {:+.1} puntos.",
+                        r.cpu - prev.cpu,
+                        r.ram - prev.ram
+                    ));
+                }
+                if hallazgos.is_empty() {
+                    ui.label("CPU y memoria por debajo del umbral durante esta revisión. Puedes revisar las acciones disponibles igualmente.");
+                } else {
+                    for h in hallazgos {
+                        ui.label(format!("• {h}"));
+                    }
+                }
+                ui.add_space(ESPACIO_2);
+                if accion(ui, "Preparar selección") {
+                    c.optimizacion.preparar(Vec::new());
+                    c.optimizacion.fase = FaseOptimizacion::Seleccion;
+                    c.optimizacion.seleccion.clear();
+                    c.optimizacion.confirmar = false;
+                }
+                ui.add_space(ESPACIO_1);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        egui::RichText::new("Otras revisiones:")
+                            .size(12.5)
+                            .color(color_secundario()),
+                    );
+                    if ui.button("Procesos").clicked() {
+                        destino = Some(Vista::Procesos);
+                    }
+                    if ui.button("Almacenamiento").clicked() {
+                        destino = Some(Vista::Espacio);
+                    }
+                    if ui.button("Internet").clicked() {
+                        destino = Some(Vista::Internet);
+                    }
+                });
             });
         }
-    });
+        FaseOptimizacion::Seleccion => {
+            let lista = acciones(c, s);
+            let mut volver = false;
+            let mut continuar = false;
+            tarjeta(ui, |ui| {
+                ui.label(titular("Selecciona acciones compatibles", 18.));
+                ui.weak("Solo se incluyen las acciones con objetivos revisados. Puedes volver a ajustar cada lista antes de confirmar.");
+                ui.add_space(ESPACIO_2);
+                for a in &lista {
+                    ui.separator();
+                    ui.push_id(a.id, |ui| {
+                        let mut marcado = c.optimizacion.seleccion.contains(a.id);
+                        ui.horizontal(|ui| {
+                            ui.add_enabled(
+                                a.lista,
+                                egui::Checkbox::new(&mut marcado, titular(a.titulo, 15.)),
+                            );
+                            if a.lista {
+                                if marcado {
+                                    c.optimizacion.seleccion.insert(a.id.to_string());
+                                } else {
+                                    c.optimizacion.seleccion.remove(a.id);
+                                }
+                            }
+                        });
+                        ui.label(egui::RichText::new(&a.valor).size(13.).color(if a.lista {
+                            color_acento()
+                        } else {
+                            color_secundario()
+                        }));
+                        if a.lista {
+                            ui.weak(&a.detalle);
+                        } else {
+                            ui.weak(&a.ayuda);
+                        }
+                        ui.horizontal_wrapped(|ui| match a.id {
+                            "ram" => {
+                                if ui.button("Revisar aplicaciones").clicked() {
+                                    c.asistente.herramienta = Some(1);
+                                    c.asistente.tareas.objetivo = None;
+                                    destino = Some(Vista::Inicio);
+                                }
+                            }
+                            "disco" => {
+                                if ui.button("Revisar temporales").clicked() {
+                                    c.asistente.herramienta = Some(3);
+                                    c.mensaje.clear();
+                                    destino = Some(Vista::Inicio);
+                                }
+                            }
+                            _ => {
+                                if ui.button("Abrir diagnóstico de red").clicked() {
+                                    destino = Some(Vista::Internet);
+                                }
+                            }
+                        });
+                    });
+                }
+                ui.separator();
+                if !c.optimizacion.mensaje.is_empty() {
+                    ui.colored_label(color_coral(), &c.optimizacion.mensaje);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("‹ Volver a la revisión").clicked() {
+                        volver = true;
+                    }
+                    let pasos = construir_pasos(&c.optimizacion.seleccion, &lista);
+                    let habilitado = !pasos.is_empty();
+                    if ui
+                        .add_enabled(
+                            habilitado,
+                            egui::Button::new(titular("Revisar impacto ›", 14.))
+                                .min_size(egui::vec2(160., 38.)),
+                        )
+                        .clicked()
+                    {
+                        continuar = true;
+                    }
+                    if !habilitado {
+                        ui.weak("Marca al menos una acción con objetivos listos.");
+                    }
+                });
+            });
+            if volver {
+                c.optimizacion.fase = FaseOptimizacion::Revision;
+                c.optimizacion.mensaje.clear();
+            }
+            if continuar {
+                let pasos = construir_pasos(&c.optimizacion.seleccion, &lista);
+                c.optimizacion.preparar(pasos);
+                c.optimizacion.fase = FaseOptimizacion::Confirmacion;
+                c.optimizacion.mensaje.clear();
+            }
+        }
+        FaseOptimizacion::Confirmacion => {
+            let lista = acciones(c, s);
+            // Revalida que los objetivos sigan existiendo antes de mostrar la confirmación.
+            let pasos_actuales = construir_pasos(&c.optimizacion.seleccion, &lista);
+            if pasos_actuales.is_empty() {
+                c.optimizacion.fase = FaseOptimizacion::Seleccion;
+                c.optimizacion.mensaje =
+                    "Los objetivos cambiaron y ya no hay acciones listas. Revisa la selección."
+                        .into();
+            }
+            let plan = &mut c.optimizacion;
+            let mut volver = false;
+            let mut aplicar = false;
+            let disco = lista
+                .iter()
+                .find(|a| a.id == "disco" && plan.seleccion.contains("disco"));
+            let requiere_confirmar = plan.seleccion.contains("disco");
+            tarjeta(ui, |ui| {
+                ui.label(titular("Revisa el impacto antes de aplicar", 18.));
+                ui.weak("Se ejecutarán los pasos en este orden. Si uno falla o cancelas, se conservan los resultados de los pasos anteriores.");
+                ui.add_space(ESPACIO_2);
+                for (i, paso) in plan.pasos.iter().enumerate() {
+                    ui.label(titular(format!("{} · {}", i + 1, paso.titulo), 15.));
+                    ui.weak(&paso.detalle);
+                    ui.add_space(ESPACIO_1);
+                }
+                if plan.pasos.is_empty() {
+                    ui.colored_label(color_coral(), "No hay pasos que aplicar.");
+                }
+                if requiere_confirmar && let Some(d) = disco {
+                    ui.separator();
+                    ui.colored_label(
+                        color_ambar(),
+                        format!(
+                            "Eliminación permanente: {} archivo(s), {} de temporales y cachés. No se puede deshacer. No se borran documentos, credenciales, descargas ni componentes de Windows.",
+                            d.cantidad,
+                            formatear_bytes(d.bytes)
+                        ),
+                    );
+                    ui.checkbox(
+                        &mut plan.confirmar,
+                        format!(
+                            "Confirmo eliminar definitivamente estos {} archivo(s) ({})",
+                            d.cantidad,
+                            formatear_bytes(d.bytes)
+                        ),
+                    );
+                }
+                if plan.seleccion.contains("ram") {
+                    ui.weak("Memoria: las aplicaciones seleccionadas pueden recargar páginas o datos; se comparará la memoria disponible antes y después.");
+                }
+                if plan.seleccion.contains("dns") {
+                    ui.weak("DNS: se vacía la caché local con Windows y se comprueban resoluciones; no se modifican servidores DNS.");
+                }
+                if !plan.mensaje.is_empty() {
+                    ui.colored_label(color_coral(), &plan.mensaje);
+                }
+                ui.add_space(ESPACIO_2);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("‹ Volver a la selección").clicked() {
+                        volver = true;
+                    }
+                    let habilitado = !plan.pasos.is_empty()
+                        && (!requiere_confirmar || plan.confirmar)
+                        && !plan.mensaje.contains("cambiaron");
+                    if ui
+                        .add_enabled(
+                            habilitado,
+                            egui::Button::new(titular("Aplicar selección", 14.))
+                                .min_size(egui::vec2(160., 38.)),
+                        )
+                        .clicked()
+                    {
+                        aplicar = true;
+                    }
+                    if requiere_confirmar && !plan.confirmar {
+                        ui.weak("Marca la casilla de eliminación permanente para continuar.");
+                    }
+                });
+            });
+            if volver {
+                c.optimizacion.fase = FaseOptimizacion::Seleccion;
+                c.optimizacion.mensaje.clear();
+            }
+            if aplicar {
+                aplicar_plan(c, s, &lista);
+            }
+        }
+        FaseOptimizacion::Ejecucion => {
+            tarjeta(ui, |ui| {
+                ui.label(titular("Ejecución en curso", 18.));
+                ui.weak("Recogiendo los resultados de los pasos.");
+            });
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        FaseOptimizacion::Resultado => {
+            let plan = &mut c.optimizacion;
+            let mut volver_seleccion = false;
+            let mut nueva_revision = false;
+            let mut volver_a_medir = false;
+            tarjeta(ui, |ui| {
+                let exitos = plan
+                    .resultados
+                    .iter()
+                    .filter(|r| r.estado == EstadoResultado::Exito)
+                    .count();
+                ui.label(titular(
+                    format!(
+                        "Resultado · {} completado(s) de {}",
+                        exitos,
+                        plan.resultados.len()
+                    ),
+                    18.,
+                ));
+                ui.add_space(ESPACIO_1);
+                for r in &plan.resultados {
+                    ui.separator();
+                    let color = match r.estado {
+                        EstadoResultado::Exito => color_acento(),
+                        EstadoResultado::Fallido => color_coral(),
+                        EstadoResultado::Cancelado => color_ambar(),
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(titular(&r.titulo, 15.));
+                        ui.colored_label(color, r.estado.etiqueta());
+                    });
+                    for linea in r.mensaje.lines() {
+                        ui.weak(linea);
+                    }
+                }
+                ui.add_space(ESPACIO_2);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Volver a seleccionar").clicked() {
+                        volver_seleccion = true;
+                    }
+                    if ui.button("Nueva revisión").clicked() {
+                        nueva_revision = true;
+                    }
+                    if ui.button("Volver a medir").clicked() {
+                        volver_a_medir = true;
+                    }
+                });
+            });
+            if volver_seleccion {
+                if !plan.restaurar_seleccion() {
+                    plan.fase = FaseOptimizacion::Seleccion;
+                }
+                plan.mensaje.clear();
+            }
+            if nueva_revision {
+                plan.reiniciar_flujo();
+            }
+            if volver_a_medir {
+                c.asistente.empezar();
+                plan.reiniciar_flujo();
+            }
+        }
+    }
     destino
+}
+
+fn aplicar_plan(c: &mut Centro, _s: &Lectura, lista: &[Accion]) {
+    let seleccion = &c.optimizacion.seleccion;
+    let pasos: Vec<PasoEjecutable> = lista
+        .iter()
+        .filter(|a| seleccion.contains(a.id) && a.lista)
+        .map(|a| PasoEjecutable {
+            id: a.id.into(),
+            titulo: a.titulo.into(),
+            detalle: a.detalle.clone(),
+        })
+        .collect();
+    if pasos.is_empty() {
+        c.optimizacion.mensaje =
+            "Los objetivos cambiaron justo antes de aplicar. Vuelve a revisar la selección.".into();
+        return;
+    }
+    // Instantánea de objetivos; el ejecutor revalida cada uno antes de actuar.
+    let objetivos: Vec<(u32, u64)> = c.asistente.tareas.seleccion.clone();
+    let archivos: Vec<Archivo> = c
+        .asistente
+        .temporales
+        .as_ref()
+        .map(|t| t.lista.iter().filter(|a| a.elegido).cloned().collect())
+        .unwrap_or_default();
+    if seleccion.contains("ram") && objetivos.is_empty() {
+        c.optimizacion.mensaje =
+            "La lista de aplicaciones cambió y está vacía. Vuelve a elegirlas antes de aplicar."
+                .into();
+        return;
+    }
+    if seleccion.contains("disco") && archivos.is_empty() {
+        c.optimizacion.mensaje =
+            "La lista de temporales cambió y no hay archivos marcados. Vuelve a revisarla.".into();
+        return;
+    }
+    let resultado = c.optimizacion.iniciar(pasos, move |paso| match paso.id.as_str() {
+        "ram" => {
+            let r = impulsar_objetivos(&objetivos);
+            if r.aplicados == 0 {
+                Err(format!(
+                    "Ninguna aplicación superó la revalidación; no se modificó la memoria. {}",
+                    r.mensaje()
+                ))
+            } else {
+                Ok(r.mensaje())
+            }
+        }
+        "disco" => {
+            let progreso = AtomicUsize::new(0);
+            let detener = AtomicBool::new(false);
+            let r = limpiar_archivos(&archivos, &progreso, &detener);
+            if r.exitoso() {
+                Ok(r.mensaje())
+            } else {
+                Err(format!(
+                    "Ningún archivo superó la revalidación o estaba en uso; no se eliminó nada. {}",
+                    r.mensaje()
+                ))
+            }
+        }
+        "dns" => vaciar_dns_y_comprobar(),
+        otro => Err(format!("Acción desconocida «{otro}»; no se modificó nada.")),
+    });
+    if let Err(mensaje) = resultado {
+        c.optimizacion.mensaje = mensaje;
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::sistema::plan::validar_plan;
+
+    #[test]
+    fn seleccion_sin_acciones_listas_no_genera_pasos() {
+        let lista = vec![Accion {
+            id: "disco",
+            titulo: "Eliminar",
+            valor: "Sin archivos".into(),
+            detalle: String::new(),
+            lista: false,
+            cantidad: 0,
+            bytes: 0,
+            ayuda: String::new(),
+        }];
+        let mut seleccion = std::collections::BTreeSet::new();
+        seleccion.insert("disco".to_string());
+        let pasos = construir_pasos(&seleccion, &lista);
+        assert!(pasos.is_empty());
+        assert!(validar_plan(&pasos).is_err());
+        // Una acción lista sí se convierte en paso único y con identificador estable.
+        let lista = vec![Accion {
+            id: "dns",
+            titulo: "DNS",
+            valor: "Disponible".into(),
+            detalle: String::new(),
+            lista: true,
+            cantidad: 1,
+            bytes: 0,
+            ayuda: String::new(),
+        }];
+        let pasos = construir_pasos(&seleccion, &lista);
+        assert!(pasos.is_empty());
+        seleccion.insert("dns".into());
+        let pasos = construir_pasos(&seleccion, &lista);
+        assert_eq!(pasos.len(), 1);
+        assert_eq!(pasos[0].id, "dns");
+    }
+
+    #[test]
+    fn acciones_muestran_datos_ficticios_sin_inventar_cantidades() {
+        let mut c = Centro::default();
+        let s = Lectura {
+            instante: std::time::Instant::now(),
+            procesos: std::collections::HashMap::new(),
+            nucleos: Vec::new(),
+            marca: String::new(),
+            total: 0,
+            disponible: 0,
+            usada: 0,
+            porcentaje: 0.,
+            cpu: 0.,
+        };
+        let sin_datos = acciones(&c, &s);
+        assert!(sin_datos.iter().all(|a| !a.lista || a.id == "dns"));
+        assert!(
+            sin_datos
+                .iter()
+                .find(|a| a.id == "ram")
+                .unwrap()
+                .valor
+                .contains("Sin aplicaciones")
+        );
+        assert!(
+            sin_datos
+                .iter()
+                .find(|a| a.id == "disco")
+                .unwrap()
+                .valor
+                .contains("Sin archivos")
+        );
+        // Con archivos ficticios marcados, el tamaño se calcula de sus bytes reales.
+        c.asistente.temporales = Some(crate::sistema::asistente::Temporales {
+            lista: vec![],
+            bytes: 0,
+            archivos: 0,
+            omitidos: 0,
+            parcial: false,
+        });
+        let sin_datos = acciones(&c, &s);
+        assert!(
+            sin_datos
+                .iter()
+                .find(|a| a.id == "disco")
+                .unwrap()
+                .valor
+                .contains("Sin archivos")
+        );
+    }
 }

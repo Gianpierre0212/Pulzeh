@@ -1,9 +1,10 @@
+use crate::interfaz::estilos::{RADIO_CONTROL, RADIO_TARJETA};
 use crate::modelos::Vista;
 use crate::sistema::red::EstadisticasRed;
 use eframe::egui;
 use egui_plot::{Line, Plot, PlotPoints, Points};
 
-const ESPACIADO_SECCION: f32 = 10.0;
+const ESPACIADO_SECCION: f32 = crate::interfaz::estilos::ESPACIO_3;
 
 #[derive(Clone, Copy)]
 enum Icono {
@@ -69,55 +70,58 @@ pub fn mostrar(
             }
         }
     }
-    let ancho_logo = 96.0;
+    let ancho_logo = 72.0;
     let tamano_original_logo = logo_pulzeh.size_vec2();
     let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
 
     egui::SidePanel::left("navegacion_pulzeh")
         .resizable(false)
-        .show_separator_line(!super::estilos::es_claro())
-        .exact_width(197.0)
+        .show_separator_line(true)
+        .exact_width(180.0)
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_barra_lateral())
-                .inner_margin(egui::Margin::same(16))
-                .stroke(if super::estilos::es_claro() {
-                    egui::Stroke::NONE
-                } else {
-                    egui::Stroke::new(1.0_f32, super::estilos::color_borde())
-                }),
+                .inner_margin(egui::Margin::symmetric(12, 14))
+                .stroke(egui::Stroke::NONE),
         )
         .show(contexto, |ui| {
             // Reservamos el pie antes de medir el menú, incluso en ventanas bajas.
             let alto = ui.available_height();
             let compacto = alto < 665.;
-            let menu = (alto - 99.).max(1.);
+            let menu = (alto - 86.).max(1.);
             egui::ScrollArea::vertical()
                 .id_salt("menu")
                 .max_height(menu)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if !compacto {
-                        ui.add_space(8.0);
+                        ui.add_space(4.0);
                         ui.vertical_centered(|ui| {
-                            // El PNG es transparente. El tinte conserva su alfa y da contraste al texto claro.
-                            let tinta = super::estilos::tono([255, 255, 255], [18, 106, 125]);
-                            ui.add_space(6.);
+                            // El PNG es transparente. El tinte conserva su alfa y da contraste en ambos temas.
+                            let tinta = super::estilos::tono([255, 255, 255], [18, 74, 82]);
                             ui.add(
                                 egui::Image::new(logo_pulzeh)
                                     .tint(tinta)
                                     .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
                             );
-                            ui.add_space(3.);
+                            ui.add_space(2.);
                             ui.label(
                                 egui::RichText::new("CONTROL DEL SISTEMA")
-                                    .size(10.0)
+                                    .size(9.5)
                                     .strong()
                                     .color(super::estilos::color_secundario()),
                             );
                         });
                     } else {
-                        ui.label(titular("PULZEH", 20.).color(super::estilos::color_acento()));
+                        ui.horizontal(|ui| {
+                            let tinta = super::estilos::tono([255, 255, 255], [18, 74, 82]);
+                            ui.add(
+                                egui::Image::new(logo_pulzeh).tint(tinta).fit_to_exact_size(
+                                    egui::vec2(42., 42. * alto_logo / ancho_logo),
+                                ),
+                            );
+                            ui.label(titular("PULZEH", 18.).color(super::estilos::color_texto()));
+                        });
                     }
                     ui.add_space(10.);
                     // Navegación agrupada: principal, equipo y gestión.
@@ -161,7 +165,7 @@ pub fn mostrar(
                             );
                             ui.add_space(2.);
                         }
-                        ui.spacing_mut().item_spacing.y = if compacto { 4. } else { 6. };
+                        ui.spacing_mut().item_spacing.y = if compacto { 2. } else { 4. };
                         for &(vista, icono, titulo) in entradas {
                             let atajo = match vista {
                                 Vista::Inicio => "Alt+1",
@@ -187,39 +191,37 @@ pub fn mostrar(
                     egui::Sense::hover(),
                 );
                 let p = ui.painter();
-                p.rect_filled(r, 13., color_superficie_suave());
-                let color = if centro.perfil.intervalo_segundos(centro.ahorro) > 1 {
+                p.rect_stroke(
+                    egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 1.)),
+                    0.,
+                    egui::Stroke::new(1_f32, color_borde()),
+                    egui::StrokeKind::Inside,
+                );
+                let ahorro = centro.perfil.intervalo_segundos(centro.ahorro) > 1;
+                let color = if ahorro {
                     color_ambar()
                 } else {
                     color_acento()
                 };
-                let punto = r.min + egui::vec2(16., 19.);
-                p.circle_filled(punto, 7., color.gamma_multiply(0.15));
-                p.circle_filled(punto, 3.5, color);
+                let punto = r.min + egui::vec2(8., 20.);
+                p.circle_filled(punto, 4., color);
                 p.text(
-                    punto + egui::vec2(13., 0.),
+                    punto + egui::vec2(10., 0.),
                     egui::Align2::LEFT_CENTER,
-                    if centro.perfil.intervalo_segundos(centro.ahorro) > 1 {
-                        "Ahorro"
-                    } else {
-                        "En vivo"
-                    },
-                    egui::FontId::proportional(15.),
-                    color,
+                    if ahorro { "Ahorro" } else { "En vivo" },
+                    egui::FontId::proportional(14.),
+                    color_texto(),
                 );
                 p.text(
-                    r.right_top() + egui::vec2(-12., 19.),
+                    r.right_top() + egui::vec2(-4., 20.),
                     egui::Align2::RIGHT_CENTER,
-                    if centro.perfil.intervalo_segundos(centro.ahorro) > 1 {
-                        "Cada 3 s"
-                    } else {
-                        "Cada 1 s"
-                    },
+                    if ahorro { "Cada 3 s" } else { "Cada 1 s" },
                     egui::FontId::proportional(12.),
                     color_secundario(),
                 );
+                let alerta = centro.alerta_cpu.activa || centro.alerta_ram.activa;
                 p.text(
-                    r.min + egui::vec2(12., 41.),
+                    r.min + egui::vec2(8., 43.),
                     egui::Align2::LEFT_CENTER,
                     match (centro.alerta_cpu.activa, centro.alerta_ram.activa) {
                         (true, true) => "CPU y RAM altas",
@@ -227,17 +229,17 @@ pub fn mostrar(
                         (false, true) => "RAM alta",
                         _ => "Sin alertas",
                     },
-                    egui::FontId::proportional(13.),
-                    if centro.alerta_cpu.activa || centro.alerta_ram.activa {
+                    egui::FontId::proportional(12.5),
+                    if alerta {
                         color_coral()
                     } else {
                         color_secundario()
                     },
                 );
                 p.text(
-                    r.min + egui::vec2(12., 63.),
+                    r.min + egui::vec2(8., 64.),
                     egui::Align2::LEFT_CENTER,
-                    concat!("PULZEH   /   v", env!("CARGO_PKG_VERSION")),
+                    concat!("PULZEH  ·  v", env!("CARGO_PKG_VERSION")),
                     egui::FontId::proportional(12.),
                     color_secundario(),
                 );
@@ -248,7 +250,7 @@ pub fn mostrar(
         .frame(
             egui::Frame::new()
                 .fill(super::estilos::color_fondo())
-                .inner_margin(egui::Margin::symmetric(7, 0)),
+                .inner_margin(egui::Margin::symmetric(12, 0)),
         )
         .show(contexto, |ui| {
             // El carril tiene ancho fijo para que las tarjetas no salten al aparecer la barra.
@@ -261,7 +263,7 @@ pub fn mostrar(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(15, 22))
+                        .inner_margin(egui::Margin::symmetric(16, 20))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             match vista_actual {
@@ -273,10 +275,12 @@ pub fn mostrar(
                                     mostrar_cabecera(
                                         ui,
                                         "Internet",
-                                        "Diagnóstico de conexión y uso de la red",
+                                        "Conexión, tráfico y diagnóstico de la red",
                                         None,
                                     );
                                     ui.add_space(12.);
+                                    ui.label(titular("Diagnóstico de conexión", 17.));
+                                    ui.add_space(4.);
                                     tarjeta(ui, |ui| {
                                         inicio::contenido_herramienta(
                                             ui,
@@ -291,6 +295,8 @@ pub fn mostrar(
                                         )
                                     });
                                     ui.add_space(12.);
+                                    ui.label(titular("Conexión local y tráfico", 17.));
+                                    ui.add_space(4.);
                                     internet::local(ui, centro, estadisticas_red);
                                     mostrar_tarjeta_red(ui, estadisticas_red, centro);
                                 }
@@ -386,7 +392,7 @@ fn boton_navegacion(
     atajo: &str,
 ) -> bool {
     let (rectangulo, respuesta) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
     respuesta.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, seleccionado, titulo)
     });
@@ -394,65 +400,55 @@ fn boton_navegacion(
         && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
     let enfocado = respuesta.has_focus();
 
-    let acento = match icono {
-        Icono::Hardware => super::estilos::color_memoria(),
-        Icono::Disco => super::estilos::color_ambar(),
-        Icono::Caja => super::estilos::color_rosa(),
-        Icono::Lista => super::estilos::color_coral(),
-        Icono::Brillo => super::estilos::color_violeta(),
-        _ => super::estilos::color_acento(),
-    };
+    // Una única selección activa con el color de acento; el resto es neutro.
+    let acento = super::estilos::color_acento();
     let pintor = ui.painter();
     let fondo = if seleccionado {
-        acento.gamma_multiply(if super::estilos::es_claro() {
-            0.10
-        } else {
-            0.15
-        })
+        super::estilos::color_seleccion()
     } else if respuesta.hovered() {
-        acento.gamma_multiply(0.07)
+        super::estilos::color_superficie_suave()
     } else {
         egui::Color32::TRANSPARENT
     };
     if fondo != egui::Color32::TRANSPARENT {
-        pintor.rect_filled(rectangulo, egui::CornerRadius::same(11), fondo);
+        pintor.rect_filled(rectangulo, egui::CornerRadius::same(RADIO_CONTROL), fondo);
     }
     if seleccionado {
         pintor.rect_filled(
             egui::Rect::from_min_max(
-                rectangulo.left_top() + egui::vec2(1.0, 9.0),
-                rectangulo.left_bottom() + egui::vec2(4.0, -9.0),
+                rectangulo.left_top() + egui::vec2(1.0, 8.0),
+                rectangulo.left_bottom() + egui::vec2(4.0, -8.0),
             ),
             egui::CornerRadius::same(2),
             acento,
         );
     }
 
-    let color_icono = if seleccionado || respuesta.hovered() {
+    let color_icono = if seleccionado {
         acento
     } else {
         super::estilos::color_secundario()
     };
     let rectangulo_icono = egui::Rect::from_center_size(
-        egui::pos2(rectangulo.left() + 23.0, rectangulo.center().y),
-        egui::vec2(23.0, 23.0),
+        egui::pos2(rectangulo.left() + 21.0, rectangulo.center().y),
+        egui::vec2(19.0, 19.0),
     );
     pintar_icono(pintor, rectangulo_icono, icono, color_icono);
     pintor.text(
-        egui::pos2(rectangulo.left() + 42.0, rectangulo.center().y),
+        egui::pos2(rectangulo.left() + 38.0, rectangulo.center().y),
         egui::Align2::LEFT_CENTER,
         titulo,
-        egui::FontId::proportional(15.0),
+        egui::FontId::proportional(14.5),
         if seleccionado {
-            acento
-        } else {
             super::estilos::color_texto()
+        } else {
+            super::estilos::color_secundario()
         },
     );
     if enfocado {
         pintor.rect_stroke(
             rectangulo,
-            egui::CornerRadius::same(11),
+            egui::CornerRadius::same(RADIO_CONTROL),
             egui::Stroke::new(2.0_f32, acento),
             egui::StrokeKind::Inside,
         );
@@ -843,38 +839,35 @@ fn mostrar_cabecera_dashboard(
     );
 }
 
-// Cabecera común con un acento distinto para cada sección.
+// Cabecera común: mismo lenguaje visual en todas las pantallas.
 fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
     use super::estilos::*;
-    let (icono, color) = match titulo {
-        "Almacenamiento" => (Icono::Disco, color_ambar()),
-        "Herramientas" => (Icono::Caja, color_rosa()),
-        "Internet" => (Icono::Red, color_memoria()),
-        "Optimizar equipo" => (Icono::Brillo, color_violeta()),
-        "Hardware" => (Icono::Hardware, color_memoria()),
-        "Aplicaciones y procesos" => (Icono::Lista, super::estilos::color_coral()),
-        "Preferencias y actividad" => (Icono::Brillo, super::estilos::color_violeta()),
-        _ => (Icono::Procesos, color_acento()),
+    let icono = match titulo {
+        "Almacenamiento" => Icono::Disco,
+        "Herramientas" => Icono::Caja,
+        "Internet" => Icono::Red,
+        "Optimizar equipo" => Icono::Brillo,
+        "Hardware" => Icono::Hardware,
+        "Aplicaciones y procesos" => Icono::Lista,
+        _ => Icono::Resumen,
     };
     ui.horizontal(|ui| {
-        egui::Frame::new()
-            .corner_radius(17)
-            .fill(color.gamma_multiply(0.12))
-            .inner_margin(14)
-            .show(ui, |ui| mostrar_icono(ui, icono, 31., color));
-        ui.add_space(4.);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.;
-            ui.label(titular(titulo, 28.));
+            ui.label(titular(titulo, 26.));
             ui.label(
                 egui::RichText::new(subtitulo)
-                    .size(14.)
+                    .size(13.5)
                     .color(color_secundario()),
             );
         });
         if let Some(e) = estado {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 insignia_estado(ui, e)
+            });
+        } else {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                mostrar_icono(ui, icono, 20., color_acento());
             });
         }
     });
@@ -1042,8 +1035,15 @@ fn mostrar_hardware(
     discos_fisicos: &[crate::sistema::hardware::DiscoFisico],
     centro: &mut crate::modelos::Centro,
 ) {
-    mostrar_cabecera(ui, "Hardware", "Información detectada del equipo", None);
+    mostrar_cabecera(
+        ui,
+        "Hardware",
+        "Inventario del equipo y sensores disponibles",
+        None,
+    );
     ui.add_space(ESPACIADO_SECCION);
+    ui.label(titular("Inventario", 17.));
+    ui.add_space(4.);
 
     let modelo_cpu = if sistema.marca.is_empty() {
         "No disponible"
@@ -1111,7 +1111,7 @@ fn mostrar_hardware(
                 || "Actividad no disponible".into(),
                 |v| format!("Motor más ocupado · {v:.1}%"),
             ),
-            super::estilos::color_violeta(),
+            super::estilos::color_memoria(),
         );
     });
     ui.add_space(ESPACIADO_SECCION);
@@ -1234,7 +1234,7 @@ fn mostrar_hardware(
                     if uso >= 0.9 {
                         super::componentes::color_nombre_estado("Atención")
                     } else {
-                        super::estilos::color_coral()
+                        super::estilos::color_memoria()
                     },
                 );
             });
@@ -1245,7 +1245,7 @@ fn mostrar_hardware(
     if let Some(bateria) = centro.bateria.as_ref() {
         ui.add_space(ESPACIADO_SECCION);
         tarjeta(ui, |ui| {
-            ui.label(titular("BATERÍA Y ENERGÍA", 13.).color(super::estilos::color_ambar()));
+            ui.label(titular("BATERÍA Y ENERGÍA", 13.).color(super::estilos::color_acento()));
             ui.label(titular(bateria.resumen(), 20.));
             ui.label(bateria.detalle_capacidad());
             ui.weak("Datos nativos de Windows · refresco cada 5 s solo en equipos portátiles.");
@@ -1275,7 +1275,7 @@ fn mostrar_hardware(
                     match disco.temperatura_c {
                         Some(t) => {
                             ui.colored_label(
-                                super::estilos::color_rosa(),
+                                super::estilos::color_memoria(),
                                 format!("Temperatura {t:.1} °C"),
                             );
                         }
@@ -1294,6 +1294,8 @@ fn mostrar_hardware(
         }
     }
     ui.add_space(ESPACIADO_SECCION);
+    ui.label(titular("Sensores y estado", 17.));
+    ui.add_space(4.);
     tarjeta(ui, |ui| {
         inicio::sensores(ui, &centro.asistente.tareas);
         inicio::leer_externos(ui, &mut centro.asistente.tareas);
@@ -1319,7 +1321,7 @@ fn tarjeta_detalle(
         ui.horizontal(|ui| {
             egui::Frame::new()
                 .fill(color.gamma_multiply(0.13))
-                .corner_radius(9)
+                .corner_radius(RADIO_CONTROL)
                 .inner_margin(6)
                 .show(ui, |ui| mostrar_icono(ui, icono, 19., color));
             ui.label(titular(categoria, 12.).color(color));
@@ -1389,7 +1391,7 @@ fn mostrar_pantalla_procesos(
             "CONEXIONES TCP",
             &red.conexiones_tcp.len().to_string(),
             &format!("{} procesos en el equipo", procesos.len()),
-            super::estilos::color_coral(),
+            super::estilos::color_memoria(),
         );
     });
     ui.add_space(10.);
@@ -2060,7 +2062,7 @@ fn mostrar_tarjeta_red(
                 Icono::Subida,
                 "Subida",
                 &formatear_velocidad_red(estadisticas.subida_bytes_segundo),
-                super::estilos::color_coral(),
+                super::estilos::color_memoria(),
             );
             metrica_red(
                 &mut columnas[2],
@@ -2074,7 +2076,7 @@ fn mostrar_tarjeta_red(
                 Icono::Enviados,
                 "Datos enviados",
                 &formatear_bytes(estadisticas.enviados),
-                super::estilos::color_coral(),
+                super::estilos::color_memoria(),
             );
         });
         // Ambas curvas comparten escala para comparar descarga y subida.
@@ -2089,7 +2091,7 @@ fn mostrar_tarjeta_red(
         );
         for (bajada, color) in [
             (true, super::estilos::color_acento()),
-            (false, super::estilos::color_coral()),
+            (false, super::estilos::color_memoria()),
         ] {
             let puntos: Vec<_> = centro
                 .red
@@ -2273,17 +2275,7 @@ fn tarjeta(ui: &mut egui::Ui, contenido: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(super::estilos::color_superficie())
         .stroke(egui::Stroke::new(1.0_f32, super::estilos::color_borde()))
-        .corner_radius(egui::CornerRadius::same(16))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 4],
-            blur: 15,
-            spread: 0,
-            color: egui::Color32::from_black_alpha(if super::estilos::es_claro() {
-                14
-            } else {
-                52
-            }),
-        })
+        .corner_radius(egui::CornerRadius::same(RADIO_TARJETA))
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -2347,13 +2339,13 @@ fn diagnostico(
             }
             ui.add_space(12.);
             ui.checkbox(&mut c.reducir_movimiento, "Reducir movimiento")
-                .on_hover_text("Pausa las ondas y el pulso de Inicio");
+                .on_hover_text("Reduce animaciones y transiciones de la interfaz");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for color in [
-                    super::estilos::color_coral(),
-                    super::estilos::color_violeta(),
-                    super::estilos::color_memoria(),
                     super::estilos::color_acento(),
+                    super::estilos::color_memoria(),
+                    super::estilos::color_secundario(),
+                    super::estilos::color_texto(),
                 ] {
                     let (r, _) = ui.allocate_exact_size(egui::vec2(15., 15.), egui::Sense::hover());
                     ui.painter().circle_filled(r.center(), 7., color);
@@ -2454,7 +2446,7 @@ fn diagnostico(
     ui.add_space(15.);
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_violeta());
+            mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_acento());
             ui.label(titular("Consumo y alertas", 19.));
             if let Some(p) = sistema
                 .procesos
@@ -2500,7 +2492,7 @@ fn diagnostico(
                                 ui.selectable_value(&mut c.ahorro, true, "Ahorro · 3 s");
                             });
                         } else {
-                            ui.label(titular("Alerta de CPU o RAM", 16.)).on_hover_text("El aviso lateral requiere tres lecturas seguidas en el límite o por encima. Se retira tras tres lecturas al menos cinco puntos por debajo.");
+                            ui.label(titular("Alerta de CPU o RAM", 16.)).on_hover_text("El aviso se activa tras 5 s en el límite o por encima, se retira con 5 puntos de histéresis y espera 30 s antes de repetirse.");
                             ui.spacing_mut().slider_width = ui.available_width() - 86.;
                             ui.add(egui::Slider::new(&mut c.limite, 50..=100).suffix("%"));
                         }
@@ -2509,7 +2501,7 @@ fn diagnostico(
         });
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
-            if inicio::accion_color(ui, "Guardar preferencias", super::estilos::color_violeta()) {
+            if inicio::accion_color(ui, "Guardar preferencias", super::estilos::color_acento()) {
                 c.guardar();
             }
             ui.label(&c.mensaje);

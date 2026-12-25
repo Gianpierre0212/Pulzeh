@@ -183,15 +183,22 @@ fn treemap(ui: &mut Ui, por_tipo: &[u64; 8], total: u64) {
     ui.label(titular("Mapa de bloques por tipo", 16.));
     let ancho = ui.available_width().max(120.);
     let (area, _) = ui.allocate_exact_size(egui::vec2(ancho, 128.), egui::Sense::hover());
+    // Tonos derivados de acento, memoria y neutros: sin ámbar ni rojo, que se
+    // reservan para avisos. La mezcla con el texto mantiene el contraste.
+    let mezcla = |a: egui::Color32, b: egui::Color32, t: f32| -> egui::Color32 {
+        let f = |x: u8, y: u8| (f32::from(x) * (1. - t) + f32::from(y) * t).round() as u8;
+        egui::Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+    };
+    let texto = color_texto();
     let colores = [
         color_acento(),
-        color_violeta(),
-        color_coral(),
         color_memoria(),
-        color_ambar(),
-        color_rosa(),
+        mezcla(color_acento(), texto, 0.30),
+        mezcla(color_memoria(), texto, 0.30),
+        mezcla(color_acento(), texto, 0.55),
+        mezcla(color_memoria(), texto, 0.55),
         color_secundario(),
-        color_pista(),
+        mezcla(color_acento(), color_memoria(), 0.5),
     ];
     #[allow(clippy::too_many_arguments)]
     fn pintar(
@@ -457,7 +464,7 @@ pub(super) fn caja(
         ),
         (
             "Sistema",
-            color_violeta(),
+            color_memoria(),
             [
                 ("Energía y suspensión", "powersleep"),
                 ("Pantalla", "display"),
@@ -466,7 +473,7 @@ pub(super) fn caja(
         ),
         (
             "Conectividad",
-            color_coral(),
+            color_acento(),
             [
                 ("Estado de red", "network-status"),
                 ("Uso de datos", "datausage"),
@@ -500,7 +507,7 @@ pub(super) fn caja(
     u.cargar_inicio();
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label(titular("Aplicaciones de inicio", 19.).color(color_violeta()));
+            ui.label(titular("Aplicaciones de inicio", 19.).color(color_acento()));
             ui.weak(
                 "Registro y carpetas Startup · cambios del usuario con confirmación y respaldo",
             );

@@ -1,5 +1,17 @@
 use eframe::egui;
 
+/// Escala única de espaciado (4/8/12/16/24) para todas las pantallas.
+pub const ESPACIO_1: f32 = 4.0;
+pub const ESPACIO_2: f32 = 8.0;
+pub const ESPACIO_3: f32 = 12.0;
+pub const ESPACIO_4: f32 = 16.0;
+pub const ESPACIO_6: f32 = 24.0;
+/// Radios únicos de controles y superficies.
+pub const RADIO_CONTROL: u8 = 8;
+pub const RADIO_TARJETA: u8 = 12;
+/// Transición breve solo para movimiento (nunca para interpolar cifras).
+pub const DURACION_MOVIMIENTO: f32 = 0.15;
+
 /// Aplica la paleta y los estados de interacción de la interfaz.
 pub fn aplicar(contexto: &egui::Context, claro: bool) {
     CLARO.set(claro);
@@ -18,7 +30,7 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     visuales.selection.bg_fill = color_seleccion();
     visuales.selection.stroke = egui::Stroke::new(1.0_f32, color_acento());
     visuales.window_stroke = egui::Stroke::new(1.0_f32, color_borde());
-    visuales.window_corner_radius = egui::CornerRadius::same(12);
+    visuales.window_corner_radius = egui::CornerRadius::same(RADIO_TARJETA);
     visuales.widgets.noninteractive.bg_fill = color_superficie();
     visuales.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, color_texto());
     visuales.widgets.inactive.bg_fill = color_superficie_suave();
@@ -29,11 +41,11 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     visuales.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, color_acento());
     visuales.widgets.open.bg_fill = color_seleccion();
     visuales.widgets.open.fg_stroke = egui::Stroke::new(1.0_f32, color_texto());
-    visuales.widgets.noninteractive.corner_radius = egui::CornerRadius::same(9);
-    visuales.widgets.inactive.corner_radius = egui::CornerRadius::same(9);
-    visuales.widgets.hovered.corner_radius = egui::CornerRadius::same(9);
-    visuales.widgets.active.corner_radius = egui::CornerRadius::same(9);
-    visuales.widgets.open.corner_radius = egui::CornerRadius::same(9);
+    visuales.widgets.noninteractive.corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
+    visuales.widgets.inactive.corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
+    visuales.widgets.hovered.corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
+    visuales.widgets.active.corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
+    visuales.widgets.open.corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
     visuales.widgets.inactive.weak_bg_fill = color_superficie_suave();
     visuales.widgets.hovered.weak_bg_fill = color_seleccion();
     visuales.widgets.active.weak_bg_fill = color_seleccion();
@@ -42,7 +54,7 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     // Todos los controles heredan la paleta, incluidos desplegables y campos de búsqueda.
     visuales.widgets.inactive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
     visuales.widgets.hovered.bg_stroke =
-        egui::Stroke::new(1_f32, color_acento().gamma_multiply(0.55));
+        egui::Stroke::new(1.5_f32, color_acento().gamma_multiply(0.65));
     visuales.widgets.active.bg_stroke = egui::Stroke::new(1_f32, color_acento());
     visuales.widgets.open.bg_stroke = egui::Stroke::new(1_f32, color_borde());
     visuales.widgets.open.weak_bg_fill = color_seleccion();
@@ -54,20 +66,27 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     contexto.style_mut(|estilo| {
         estilo
             .text_styles
-            .insert(egui::TextStyle::Body, egui::FontId::proportional(15.));
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(14.));
         estilo
             .text_styles
-            .insert(egui::TextStyle::Small, egui::FontId::proportional(13.));
+            .insert(egui::TextStyle::Small, egui::FontId::proportional(12.));
         estilo
             .text_styles
             .insert(egui::TextStyle::Button, egui::FontId::proportional(14.));
+        estilo
+            .text_styles
+            .insert(egui::TextStyle::Heading, egui::FontId::proportional(24.));
         // Reserva el carril de la barra en vez de superponerla a los controles.
         estilo.spacing.scroll = egui::style::ScrollStyle::solid();
         estilo.spacing.scroll.bar_width = 7.;
         estilo.spacing.scroll.bar_inner_margin = 9.;
-        estilo.spacing.item_spacing = egui::vec2(10.0, 7.0);
-        estilo.spacing.button_padding = egui::vec2(11.0, 8.0);
-        estilo.visuals.menu_corner_radius = egui::CornerRadius::same(10);
+        estilo.spacing.item_spacing = egui::vec2(ESPACIO_2, ESPACIO_1);
+        estilo.spacing.button_padding = egui::vec2(12.0, 8.0);
+        estilo.spacing.interact_size.y = 32.0;
+        estilo.visuals.menu_corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
+        estilo.visuals.widgets.hovered.expansion = 0.0;
+        estilo.visuals.widgets.inactive.expansion = 0.0;
+        estilo.visuals.widgets.active.expansion = 0.0;
     });
 }
 
@@ -116,49 +135,47 @@ pub fn tono(oscuro: [u8; 3], claro: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 pub fn color_fondo() -> egui::Color32 {
-    tono([8, 15, 24], [242, 246, 250])
+    tono([13, 20, 28], [244, 247, 250])
 }
 pub fn color_barra_lateral() -> egui::Color32 {
-    tono([12, 22, 34], [250, 252, 254])
+    tono([16, 25, 35], [255, 255, 255])
 }
 pub fn color_superficie() -> egui::Color32 {
-    tono([17, 30, 44], [255, 255, 255])
+    tono([22, 33, 45], [255, 255, 255])
 }
 pub fn color_superficie_suave() -> egui::Color32 {
-    tono([28, 45, 64], [225, 234, 244])
+    tono([30, 45, 60], [232, 238, 244])
 }
 pub fn color_pista() -> egui::Color32 {
-    tono([42, 55, 72], [215, 225, 235])
+    tono([44, 62, 80], [213, 223, 233])
 }
 pub fn color_borde() -> egui::Color32 {
-    tono([39, 59, 78], [213, 225, 235])
+    tono([38, 54, 70], [216, 226, 236])
 }
 pub fn color_seleccion() -> egui::Color32 {
-    tono([24, 72, 80], [194, 238, 235])
+    tono([24, 59, 63], [214, 238, 234])
 }
 pub fn color_texto() -> egui::Color32 {
-    tono([241, 245, 249], [17, 32, 49])
+    tono([239, 245, 250], [20, 34, 52])
 }
 pub fn color_acento() -> egui::Color32 {
-    tono([76, 235, 207], [0, 96, 91])
+    tono([55, 214, 190], [0, 111, 101])
 }
 pub fn color_memoria() -> egui::Color32 {
-    tono([124, 179, 255], [28, 79, 159])
+    tono([130, 174, 255], [35, 92, 172])
 }
 pub fn color_secundario() -> egui::Color32 {
-    tono([169, 185, 203], [64, 83, 106])
+    tono([169, 184, 200], [72, 91, 112])
 }
 pub fn color_coral() -> egui::Color32 {
-    tono([255, 153, 132], [157, 48, 33])
+    tono([255, 145, 130], [158, 46, 32])
 }
 pub fn color_ambar() -> egui::Color32 {
-    tono([255, 193, 116], [135, 69, 0])
+    tono([244, 196, 100], [122, 73, 0])
 }
-pub fn color_violeta() -> egui::Color32 {
-    tono([193, 169, 255], [88, 55, 164])
-}
-pub fn color_rosa() -> egui::Color32 {
-    tono([250, 154, 197], [143, 33, 96])
+/// Fondo de botón principal: usa el acento con texto oscuro/claro según el tema.
+pub fn color_sobre_acento() -> egui::Color32 {
+    tono([10, 22, 26], [255, 255, 255])
 }
 
 #[cfg(test)]
@@ -186,9 +203,7 @@ mod pruebas {
                     color_acento(),
                     color_coral(),
                     color_memoria(),
-                    color_violeta(),
                     color_ambar(),
-                    color_rosa(),
                 ] {
                     let a = luminancia(texto);
                     let b = luminancia(fondo);

@@ -22,6 +22,8 @@ pub mod mantenimiento;
 
 pub mod perfiles;
 
+pub mod plan;
+
 pub mod seguridad;
 
 pub mod proveedores;

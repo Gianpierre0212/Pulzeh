@@ -6,7 +6,10 @@ use std::{
         process::CommandExt,
     },
     path::PathBuf,
-    sync::mpsc::{Receiver, TryRecvError},
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{Receiver, TryRecvError},
+    },
     time::Instant,
 };
 use windows_sys::Win32::{
@@ -155,7 +158,7 @@ impl Archivo {
         self.grupo
     }
     // Validamos el archivo abierto en exclusiva y eliminamos usando ese mismo identificador.
-    fn eliminar(&self, base: &std::path::Path) -> bool {
+    pub fn eliminar(&self, base: &std::path::Path) -> bool {
         if !self.elegido || !self.ruta.starts_with(base) {
             return false;
         }
@@ -210,6 +213,182 @@ impl Archivo {
             ) != 0
         }
     }
+}
+
+/// Espacio libre en la unidad del perfil local, sin estimaciones.
+pub fn espacio_libre_local() -> Option<u64> {
+    let ruta = std::env::var_os("LOCALAPPDATA")?;
+    use std::os::windows::ffi::OsStrExt;
+    let w: Vec<_> = ruta.encode_wide().chain(Some(0)).collect();
+    let mut n = 0;
+    // SAFETY: directorio terminado en cero y salida local válida.
+    (unsafe {
+        GetDiskFreeSpaceExW(
+            w.as_ptr(),
+            &mut n,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } != 0)
+        .then_some(n)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResultadoLimpieza {
+    pub eliminados: usize,
+    pub bytes: u64,
+    pub omitidos: usize,
+    pub sin_procesar: usize,
+    pub libre_antes: Option<u64>,
+    pub libre_despues: Option<u64>,
+}
+
+impl ResultadoLimpieza {
+    pub fn exitoso(&self) -> bool {
+        self.eliminados > 0
+    }
+
+    /// Distingue los bytes de archivos procesados de la variación real de espacio libre.
+    pub fn mensaje(&self) -> String {
+        let delta = self
+            .libre_antes
+            .zip(self.libre_despues)
+            .map_or("Espacio libre no disponible".into(), |(a, b)| {
+                format!(
+                    "Espacio libre en la unidad del perfil {:+.2} MB (incluye otros cambios del equipo)",
+                    (b as f64 - a as f64) / 1e6
+                )
+            });
+        format!(
+            "{} eliminados · {:.2} MB de archivos procesados · {} omitidos · {} sin procesar. {delta}",
+            self.eliminados,
+            self.bytes as f64 / 1e6,
+            self.omitidos,
+            self.sin_procesar
+        )
+    }
+}
+
+/// Elimina únicamente los archivos elegidos que sigan superando todas las
+/// comprobaciones del propio `Archivo::eliminar`; nunca borra carpetas.
+pub fn limpiar_archivos(
+    lista: &[Archivo],
+    progreso: &AtomicUsize,
+    detener: &AtomicBool,
+) -> ResultadoLimpieza {
+    let bases = Origen::TODOS.map(|o| (o, o.raiz()));
+    let libre_antes = espacio_libre_local();
+    let mut eliminados = 0;
+    let mut bytes = 0;
+    let mut hechos = 0;
+    for archivo in lista {
+        if detener.load(Ordering::Relaxed) {
+            break;
+        }
+        if let Some((_, Some(base))) = bases.iter().find(|(o, _)| *o == archivo.origen)
+            && archivo.origen.clasificar(&archivo.ruta) == Some(archivo.grupo)
+            && archivo.eliminar(base)
+        {
+            eliminados += 1;
+            bytes += archivo.bytes;
+        }
+        hechos += 1;
+        progreso.fetch_add(1, Ordering::Relaxed);
+    }
+    ResultadoLimpieza {
+        eliminados,
+        bytes,
+        omitidos: hechos - eliminados,
+        sin_procesar: lista.len() - hechos,
+        libre_antes,
+        libre_despues: espacio_libre_local(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResultadoImpulso {
+    pub aplicados: usize,
+    pub intentados: usize,
+    pub sin_lectura: usize,
+    pub cambio: i128,
+    pub disponible_inicial: u64,
+    pub disponible_final: u64,
+}
+
+impl ResultadoImpulso {
+    pub fn mensaje(&self) -> String {
+        format!(
+            "Aplicados {} de {} · Sin segunda lectura {}\nMemoria residente de procesos medidos {:+.1} MB\nDisponible en el equipo {:.2} → {:.2} GB ({:+.1} MB a los 2 s). Lectura posterior puntual; Windows puede volver a cargar páginas.",
+            self.aplicados,
+            self.intentados,
+            self.sin_lectura,
+            self.cambio as f64 / 1e6,
+            self.disponible_inicial as f64 / 1e9,
+            self.disponible_final as f64 / 1e9,
+            (self.disponible_final as f64 - self.disponible_inicial as f64) / 1e6
+        )
+    }
+}
+
+/// Revalida cada PID, instante de creación, sesión, ruta y criticidad antes de
+/// recortar. La lectura posterior es una muestra puntual, no una mejora persistente.
+pub fn impulsar_objetivos(objetivos: &[(u32, u64)]) -> ResultadoImpulso {
+    let mut equipo = sysinfo::System::new();
+    equipo.refresh_memory();
+    let inicial = equipo.available_memory();
+    let mut aplicados = 0;
+    let mut cambio = 0_i128;
+    let mut sin_lectura = 0;
+    for &(pid, inicio) in objetivos {
+        if let Some((antes, despues)) = recortar(pid, inicio) {
+            aplicados += 1;
+            if let Some(valor) = despues {
+                cambio += valor as i128 - antes as i128;
+            } else {
+                sin_lectura += 1;
+            }
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    equipo.refresh_memory();
+    ResultadoImpulso {
+        aplicados,
+        intentados: objetivos.len(),
+        sin_lectura,
+        cambio,
+        disponible_inicial: inicial,
+        disponible_final: equipo.available_memory(),
+    }
+}
+
+/// Vacía la caché DNS con ipconfig.exe y comprueba la resolución y conexión
+/// antes y después. No modifica servidores DNS ni promete más ancho de banda.
+pub fn vaciar_dns_y_comprobar() -> Result<String, String> {
+    let antes = probar_conexion();
+    let Some(ruta) = std::env::var_os("SystemRoot") else {
+        return Err("No se localizó Windows. No se modificó la caché DNS.".into());
+    };
+    let ejecutable = PathBuf::from(ruta).join("System32/ipconfig.exe");
+    if !ejecutable.is_file() {
+        return Err("No se encontró ipconfig.exe. No se modificó la caché DNS.".into());
+    }
+    let salida = std::process::Command::new(&ejecutable)
+        .arg("/flushdns")
+        .creation_flags(0x08000000)
+        .output()
+        .map_err(|e| {
+            format!("No se pudo ejecutar ipconfig /flushdns: {e}\nPrueba previa · {antes}")
+        })?;
+    if !salida.status.success() {
+        return Err(format!(
+            "Windows no completó el vaciado de la caché DNS (código {}). Revisa los permisos.\nPrueba previa · {antes}",
+            salida.status.code().unwrap_or(-1)
+        ));
+    }
+    Ok(format!(
+        "Caché DNS vaciada por Windows y comprobada con una nueva consulta\nAntes · {antes}\nDespués · {}",
+        probar_conexion()
+    ))
 }
 
 #[derive(Default)]
@@ -270,35 +449,7 @@ impl Tareas {
         let objetivos = std::mem::take(&mut self.seleccion);
         self.resultado_impulso.clear();
         self.inicio_impulso = Some(Instant::now());
-        self.impulso = Some(ejecutar(move || {
-            let mut equipo = sysinfo::System::new();
-            equipo.refresh_memory();
-            let inicial = equipo.available_memory();
-            let mut aplicados = 0;
-            let mut cambio = 0_i128;
-            let mut sin_lectura = 0;
-            for &(pid, inicio) in &objetivos {
-                if let Some((antes, despues)) = recortar(pid, inicio) {
-                    aplicados += 1;
-                    if let Some(valor) = despues {
-                        cambio += valor as i128 - antes as i128;
-                    } else {
-                        sin_lectura += 1;
-                    }
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            equipo.refresh_memory();
-            let final_ram = equipo.available_memory();
-            format!(
-                "Aplicados {aplicados} de {} · Sin segunda lectura {sin_lectura}\nMemoria residente de procesos medidos {:+.1} MB\nDisponible en el equipo {:.2} → {:.2} GB ({:+.1} MB a los 2 s)",
-                objetivos.len(),
-                cambio as f64 / 1e6,
-                inicial as f64 / 1e9,
-                final_ram as f64 / 1e9,
-                (final_ram as f64 - inicial as f64) / 1e6
-            )
-        }));
+        self.impulso = Some(ejecutar(move || impulsar_objetivos(&objetivos).mensaje()));
     }
     pub fn limpiar(&mut self, lista: Vec<Archivo>) {
         if self.borrando.is_some() {
@@ -312,47 +463,7 @@ impl Tareas {
         let progreso = self.progreso.clone();
         let detener = self.detener.clone();
         self.borrando = Some(ejecutar(move || {
-            let bases = Origen::TODOS.map(|o| (o, o.raiz()));
-            let libre = || {
-                let ruta = std::env::var_os("LOCALAPPDATA")?;
-                use std::os::windows::ffi::OsStrExt;
-                let w: Vec<_> = ruta.encode_wide().chain(Some(0)).collect();
-                let mut n = 0;
-                // SAFETY: directorio terminado en cero y salida local válida.
-                (unsafe {
-                    GetDiskFreeSpaceExW(
-                        w.as_ptr(),
-                        &mut n,
-                        std::ptr::null_mut(),
-                        std::ptr::null_mut(),
-                    )
-                } != 0)
-                    .then_some(n)
-            };
-            let antes = libre();
-            let mut cantidad = 0;
-            let mut bytes = 0;
-            for archivo in &lista {
-                if detener.load(std::sync::atomic::Ordering::Relaxed) {
-                    break;
-                }
-                if let Some((_, Some(base))) = bases.iter().find(|(o, _)| *o == archivo.origen)
-                    && archivo.origen.clasificar(&archivo.ruta) == Some(archivo.grupo)
-                    && archivo.eliminar(base)
-                {
-                    cantidad += 1;
-                    bytes += archivo.bytes;
-                }
-                progreso.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-            let delta=antes.zip(libre()).map_or("Espacio no disponible".into(),|(a,b)|format!("Variación libre en la unidad del perfil {:+.2} MB. Incluye otros cambios del equipo.",(b as f64-a as f64)/1e6));
-            let hechos = progreso.load(std::sync::atomic::Ordering::Relaxed);
-            format!(
-                "{cantidad} eliminados · {:.2} MB de archivos · {} omitidos · {} sin procesar. {delta}",
-                bytes as f64 / 1e6,
-                hechos - cantidad,
-                lista.len() - hechos
-            )
+            limpiar_archivos(&lista, &progreso, &detener).mensaje()
         }));
     }
     pub fn actualizar(&mut self, historial: &mut super::historial::Historial) -> bool {
@@ -462,32 +573,16 @@ impl Tareas {
         }
         self.inicio_red = Some(Instant::now());
         self.red = Some(ejecutar(move || {
-            let antes = probar_conexion();
-            if !limpiar {
-                return antes;
-            }
-            let Some(ruta) = std::env::var_os("SystemRoot") else {
-                return "No se localizó Windows".into();
-            };
-            let ok = std::process::Command::new(PathBuf::from(ruta).join("System32/ipconfig.exe"))
-                .arg("/flushdns")
-                .creation_flags(0x08000000)
-                .output()
-                .is_ok_and(|o| o.status.success());
-            if !ok {
-                return format!(
-                    "No se pudo vaciar la caché. Revisa los permisos.\nPrueba · {antes}"
-                );
-            }
-            format!(
-                "Caché DNS vaciada por Windows\nAntes · {antes}\nDespués · {}",
+            if limpiar {
+                vaciar_dns_y_comprobar().unwrap_or_else(|e| e)
+            } else {
                 probar_conexion()
-            )
+            }
         }));
     }
 }
 
-fn probar_conexion() -> String {
+pub fn probar_conexion() -> String {
     use std::net::{TcpStream, ToSocketAddrs};
     let t = Instant::now();
     let Ok(direcciones) = ("www.microsoft.com", 443).to_socket_addrs() else {
@@ -663,7 +758,7 @@ mod pruebas {
         fs::write(&ruta, b"dato").unwrap();
         let m = fs::metadata(&ruta).unwrap();
         let mut archivo = Archivo {
-            ruta,
+            ruta: ruta.clone(),
             fecha: m.last_write_time(),
             creacion: m.creation_time(),
             bytes: m.len(),
@@ -677,6 +772,18 @@ mod pruebas {
         archivo.bytes += 1;
         assert!(!archivo.eliminar(&base));
         archivo.bytes -= 1;
+        // Mismo tamaño pero contenido y fecha distintos: también se rechaza.
+        fs::write(&ruta, b"otro").unwrap();
+        let f = fs::OpenOptions::new().write(true).open(&ruta).unwrap();
+        f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(2))
+            .unwrap();
+        drop(f);
+        assert_ne!(
+            fs::metadata(&ruta).unwrap().last_write_time(),
+            archivo.fecha
+        );
+        assert!(!archivo.eliminar(&base));
+        archivo.fecha = fs::metadata(&ruta).unwrap().last_write_time();
         assert!(archivo.eliminar(&base));
         assert!(!archivo.ruta.exists());
         fs::remove_dir(base).unwrap();

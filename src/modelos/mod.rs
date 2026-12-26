@@ -45,6 +45,13 @@ pub struct Centro {
     pub historial_bateria: std::collections::VecDeque<(u8, bool)>,
     /// Recurso seleccionado en el gráfico histórico de Inicio (CPU, RAM, GPU o red).
     pub recurso_grafico: usize,
+    pub instantes: std::collections::VecDeque<std::time::Instant>,
+    pub eligiendo_para_plan: bool,
+    pub confirmar_dns: bool,
+    pub seccion_hardware: usize,
+    pub seccion_preferencias: usize,
+    pub seccion_internet: usize,
+    pub seccion_procesos: usize,
     /// Flujo de revisión, selección, confirmación y resultados de Optimizar.
     pub optimizacion: crate::sistema::plan::PlanMantenimiento,
 }

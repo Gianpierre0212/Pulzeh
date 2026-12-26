@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod aplicacion;
+#[cfg(debug_assertions)]
+mod galeria;
 mod interfaz;
 mod modelos;
 mod sistema;

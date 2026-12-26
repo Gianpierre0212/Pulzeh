@@ -30,6 +30,9 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
     );
     ui.add_space(14.);
     tarjeta(ui, |ui| {
+        if discos.list().is_empty() {
+            ui.weak("Esperando información de las unidades…");
+        }
         for d in discos.list() {
             let total = d.total_space();
             if total == 0 {
@@ -37,7 +40,15 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
             }
             let libre = d.available_space();
             ui.horizontal(|ui| {
-                ui.label(titular(d.mount_point().display().to_string(), 17.));
+                super::mostrar_icono(ui, super::Icono::Disco, 25., color_memoria());
+                ui.label(titular(d.mount_point().display().to_string(), 21.));
+                ui.label(
+                    titular(
+                        format!("{:.1}% en uso", 100. * (1. - libre as f64 / total as f64)),
+                        18.,
+                    )
+                    .color(color_memoria()),
+                );
                 ui.label(format!(
                     "{} libres de {}",
                     formatear_bytes(libre),
@@ -67,6 +78,11 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
     });
     ui.add_space(12.);
     u.recibir();
+    super::pestanas(ui, &mut u.seccion, &["Archivos grandes", "Duplicados"]);
+    if u.seccion == 1 {
+        duplicados_card(ui, u);
+        return;
+    }
     tarjeta(ui, |ui| {
         ui.label(titular("Archivos grandes", 21.));
         ui.colored_label(color_secundario(),"Solo lectura · Hasta 100 resultados por tamaño. Se omiten enlaces y archivos sin conexión.");
@@ -165,8 +181,6 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
             }
         }
     });
-    ui.add_space(12.);
-    duplicados_card(ui, u);
 }
 
 fn treemap(ui: &mut Ui, por_tipo: &[u64; 8], total: u64) {
@@ -426,84 +440,94 @@ pub(super) fn caja(
     );
     ui.add_space(14.);
     u.recibir();
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if let Some(bateria) = bateria {
-                // Solo los portátiles muestran y consultan el estado de la batería.
-                ui.label(titular(bateria.resumen(), 18.).color(color_acento()));
+    super::pestanas(
+        ui,
+        &mut u.seccion,
+        &["Ajustes de Windows", "Aplicaciones de inicio"],
+    );
+    if u.seccion == 0 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(bateria) = bateria {
+                    // Solo los portátiles muestran y consultan el estado de la batería.
+                    ui.label(titular(bateria.resumen(), 18.).color(color_acento()));
+                    ui.separator();
+                    ui.label(bateria.detalle_capacidad());
+                } else {
+                    ui.label(
+                        titular("Equipo de escritorio · sin batería", 18.).color(color_acento()),
+                    );
+                }
                 ui.separator();
-                ui.label(bateria.detalle_capacidad());
-            } else {
-                ui.label(titular("Equipo de escritorio · sin batería", 18.).color(color_acento()));
+                ui.label(tiempo);
+            });
+            if !u.mensaje.is_empty() {
+                ui.colored_label(color_secundario(), &u.mensaje);
             }
-            ui.separator();
-            ui.label(tiempo);
         });
-        if !u.mensaje.is_empty() {
-            ui.colored_label(color_secundario(), &u.mensaje);
-        }
-    });
-    let grupos = [
-        (
-            "Aplicaciones",
-            color_memoria(),
-            [
-                ("Inicio automático", "startupapps"),
-                ("Aplicaciones instaladas", "appsfeatures"),
-                ("Notificaciones", "notifications"),
-            ],
-        ),
-        (
-            "Protección",
-            color_acento(),
-            [
-                ("Seguridad de Windows", "windowsdefender"),
-                ("Windows Update", "windowsupdate"),
-                ("Historial de actualizaciones", "windowsupdate-history"),
-            ],
-        ),
-        (
-            "Sistema",
-            color_memoria(),
-            [
-                ("Energía y suspensión", "powersleep"),
-                ("Pantalla", "display"),
-                ("Solucionar problemas", "troubleshoot"),
-            ],
-        ),
-        (
-            "Conectividad",
-            color_acento(),
-            [
-                ("Estado de red", "network-status"),
-                ("Uso de datos", "datausage"),
-                ("Bluetooth", "bluetooth"),
-            ],
-        ),
-    ];
-    for fila in grupos.chunks(2) {
-        ui.add_space(12.);
-        ui.columns(2, |cols| {
-            for (col, (nombre, color, items)) in cols.iter_mut().zip(fila) {
-                tarjeta(col, |ui| {
-                    ui.label(titular(*nombre, 19.).color(*color));
-                    ui.add_space(5.);
-                    for (t, uri) in items {
-                        if ui
-                            .add_sized(
-                                [ui.available_width(), 36.],
-                                egui::Button::new(*t).corner_radius(9),
-                            )
-                            .clicked()
-                        {
-                            explorar(format!("ms-settings:{uri}").as_ref(), &mut u.mensaje);
+        let grupos = [
+            (
+                "Aplicaciones",
+                color_memoria(),
+                [
+                    ("Inicio automático", "startupapps"),
+                    ("Aplicaciones instaladas", "appsfeatures"),
+                    ("Notificaciones", "notifications"),
+                ],
+            ),
+            (
+                "Protección",
+                color_acento(),
+                [
+                    ("Seguridad de Windows", "windowsdefender"),
+                    ("Windows Update", "windowsupdate"),
+                    ("Historial de actualizaciones", "windowsupdate-history"),
+                ],
+            ),
+            (
+                "Sistema",
+                color_memoria(),
+                [
+                    ("Energía y suspensión", "powersleep"),
+                    ("Pantalla", "display"),
+                    ("Solucionar problemas", "troubleshoot"),
+                ],
+            ),
+            (
+                "Conectividad",
+                color_acento(),
+                [
+                    ("Estado de red", "network-status"),
+                    ("Uso de datos", "datausage"),
+                    ("Bluetooth", "bluetooth"),
+                ],
+            ),
+        ];
+        for fila in grupos.chunks(2) {
+            ui.add_space(12.);
+            ui.columns(2, |cols| {
+                for (col, (nombre, color, items)) in cols.iter_mut().zip(fila) {
+                    tarjeta(col, |ui| {
+                        ui.label(titular(*nombre, 19.).color(*color));
+                        ui.add_space(5.);
+                        for (t, uri) in items {
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 36.],
+                                    egui::Button::new(*t).corner_radius(9),
+                                )
+                                .clicked()
+                            {
+                                explorar(format!("ms-settings:{uri}").as_ref(), &mut u.mensaje);
+                            }
                         }
-                    }
-                });
-            }
-        });
+                    });
+                }
+            });
+        }
+        ui.add_space(12.);
+        return;
     }
-    ui.add_space(12.);
     u.cargar_inicio();
     tarjeta(ui, |ui| {
         ui.horizontal_wrapped(|ui| {

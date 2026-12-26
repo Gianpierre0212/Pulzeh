@@ -19,6 +19,7 @@ pub const CARPETAS: [(&str, &str); 5] = [
 ];
 #[derive(Default)]
 pub struct Utilidades {
+    pub seccion: usize,
     pub carpeta: usize,
     pub minimo: usize,
     pub mensaje: String,

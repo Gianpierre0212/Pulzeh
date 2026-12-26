@@ -61,7 +61,7 @@ fn acciones(c: &Centro, s: &Lectura) -> Vec<Accion> {
                 )
             },
             detalle: "Comprueba PID, creación, sesión, ruta y criticidad antes de recortar. El recorte es temporal y puede recargar páginas. Nunca se toca PULZEH ni procesos del sistema.".into(),
-            lista: !tareas.seleccion.is_empty(),
+            lista: !tareas.seleccion.is_empty() && tareas.seleccion.iter().all(|&(pid,t)|s.procesos.get(&sysinfo::Pid::from_u32(pid)).is_some_and(|p|p.inicio==t)),
             cantidad: tareas.seleccion.len(),
             bytes: ram_bytes,
             ayuda: "Elige aplicaciones en segundo plano desde Impulso de RAM.".into(),
@@ -113,35 +113,53 @@ fn construir_pasos(
 }
 
 fn tarjeta_pasos(ui: &mut Ui, fase: FaseOptimizacion) {
-    ui.horizontal_wrapped(|ui| {
-        for (indice, nombre) in ["1 Revisar", "2 Seleccionar", "3 Confirmar", "4 Resultado"]
-            .iter()
-            .enumerate()
+    let activo = match fase {
+        FaseOptimizacion::Revision => 0,
+        FaseOptimizacion::Seleccion => 1,
+        FaseOptimizacion::Confirmacion => 2,
+        FaseOptimizacion::Ejecucion => 3,
+        FaseOptimizacion::Resultado => 4,
+    };
+    ui.columns(5, |cols| {
+        for (i, nombre) in [
+            "Revisión",
+            "Selección",
+            "Confirmación",
+            "Ejecución",
+            "Resultados",
+        ]
+        .into_iter()
+        .enumerate()
         {
-            let activo = indice as u8 == fase as u8;
-            let (fondo, texto) = if activo {
-                (color_seleccion(), color_acento())
+            let ui = &mut cols[i];
+            let tinta = if i == activo {
+                color_acento()
             } else {
-                (color_superficie_suave(), color_secundario())
+                color_secundario()
             };
-            egui::Frame::new()
-                .fill(fondo)
-                .corner_radius(egui::CornerRadius::same(RADIO_CONTROL))
-                .inner_margin(egui::Margin::symmetric(10, 5))
-                .show(ui, |ui| {
-                    ui.label(titular(*nombre, 12.5).color(texto));
-                });
+            ui.label(titular(format!("0{}   {nombre}", i + 1), 14.).color(tinta));
+            let (r, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.), egui::Sense::hover());
+            ui.painter().rect_filled(
+                r,
+                2,
+                if i <= activo {
+                    color_acento()
+                } else {
+                    color_pista()
+                },
+            );
         }
     });
 }
 
 pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista> {
     let mut destino = None;
-    let _ = c.optimizacion.recibir();
+
     mostrar_cabecera(
         ui,
         "Optimizar equipo",
-        "Revisar → Seleccionar → Confirmar → Resultado. Nada se aplica sin tu confirmación.",
+        "Elige qué ajustar. Cada cambio requiere tu confirmación.",
         None,
     );
     ui.add_space(ESPACIO_3);
@@ -208,8 +226,8 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                     return;
                 }
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(titular("Diagnóstico por muestras", 18.));
-                    if accion(ui, "Volver a medir") {
+                    ui.label(titular("Resultados de la revisión", 21.));
+                    if ui.button("Volver a medir").clicked() {
                         c.asistente.empezar();
                     }
                 });
@@ -237,7 +255,25 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                                 .size(12.5)
                                 .color(color_secundario()),
                         );
-                        ui.label(titular(valor, 20.));
+                        ui.label(titular(valor, 25.).color(if nombre == "Memoria" {
+                            color_memoria()
+                        } else {
+                            color_acento()
+                        }));
+                        if nombre != "Almacenamiento" {
+                            let uso = if nombre == "Memoria" { r.ram } else { r.cpu };
+                            ui.add(
+                                egui::ProgressBar::new((uso / 100.).clamp(0., 1.))
+                                    .desired_height(6.)
+                                    .fill(if uso >= f32::from(c.limite) {
+                                        color_ambar()
+                                    } else if nombre == "Memoria" {
+                                        color_memoria()
+                                    } else {
+                                        color_acento()
+                                    }),
+                            );
+                        }
                         ui.weak(nota);
                     }
                 });
@@ -316,10 +352,10 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                         let mut marcado = c.optimizacion.seleccion.contains(a.id);
                         ui.horizontal(|ui| {
                             ui.add_enabled(
-                                a.lista,
+                                a.lista || marcado,
                                 egui::Checkbox::new(&mut marcado, titular(a.titulo, 15.)),
                             );
-                            if a.lista {
+                            if a.lista || !marcado {
                                 if marcado {
                                     c.optimizacion.seleccion.insert(a.id.to_string());
                                 } else {
@@ -340,6 +376,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                         ui.horizontal_wrapped(|ui| match a.id {
                             "ram" => {
                                 if ui.button("Revisar aplicaciones").clicked() {
+                                    c.eligiendo_para_plan = true;
                                     c.asistente.herramienta = Some(1);
                                     c.asistente.tareas.objetivo = None;
                                     destino = Some(Vista::Inicio);
@@ -347,6 +384,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                             }
                             "disco" => {
                                 if ui.button("Revisar temporales").clicked() {
+                                    c.eligiendo_para_plan = true;
                                     c.asistente.herramienta = Some(3);
                                     c.mensaje.clear();
                                     destino = Some(Vista::Inicio);
@@ -354,6 +392,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                             }
                             _ => {
                                 if ui.button("Abrir diagnóstico de red").clicked() {
+                                    c.seccion_internet = 1;
                                     destino = Some(Vista::Internet);
                                 }
                             }
@@ -369,7 +408,8 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                         volver = true;
                     }
                     let pasos = construir_pasos(&c.optimizacion.seleccion, &lista);
-                    let habilitado = !pasos.is_empty();
+                    let habilitado =
+                        !pasos.is_empty() && pasos.len() == c.optimizacion.seleccion.len();
                     if ui
                         .add_enabled(
                             habilitado,
@@ -400,11 +440,12 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
             let lista = acciones(c, s);
             // Revalida que los objetivos sigan existiendo antes de mostrar la confirmación.
             let pasos_actuales = construir_pasos(&c.optimizacion.seleccion, &lista);
-            if pasos_actuales.is_empty() {
+            if pasos_actuales.is_empty() || pasos_actuales.len() != c.optimizacion.pasos.len() {
                 c.optimizacion.fase = FaseOptimizacion::Seleccion;
-                c.optimizacion.mensaje =
-                    "Los objetivos cambiaron y ya no hay acciones listas. Revisa la selección."
-                        .into();
+                c.optimizacion.mensaje = "Los objetivos cambiaron. Revisa la selección.".into();
+                c.optimizacion.confirmar = false;
+                ui.ctx().request_repaint();
+                return None;
             }
             let plan = &mut c.optimizacion;
             let mut volver = false;
@@ -448,7 +489,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                     ui.weak("Memoria: las aplicaciones seleccionadas pueden recargar páginas o datos; se comparará la memoria disponible antes y después.");
                 }
                 if plan.seleccion.contains("dns") {
-                    ui.weak("DNS: se vacía la caché local con Windows y se comprueban resoluciones; no se modifican servidores DNS.");
+                    ui.weak("Se vaciará la caché DNS. Las pruebas contactan con www.microsoft.com y 1.1.1.1 antes y después. Se conservan los servidores configurados.");
                 }
                 if !plan.mensaje.is_empty() {
                     ui.colored_label(color_coral(), &plan.mensaje);
@@ -495,7 +536,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
         FaseOptimizacion::Resultado => {
             let plan = &mut c.optimizacion;
             let mut volver_seleccion = false;
-            let mut nueva_revision = false;
+
             let mut volver_a_medir = false;
             tarjeta(ui, |ui| {
                 let exitos = plan
@@ -532,9 +573,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                     if ui.button("Volver a seleccionar").clicked() {
                         volver_seleccion = true;
                     }
-                    if ui.button("Nueva revisión").clicked() {
-                        nueva_revision = true;
-                    }
+
                     if ui.button("Volver a medir").clicked() {
                         volver_a_medir = true;
                     }
@@ -546,9 +585,7 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                 }
                 plan.mensaje.clear();
             }
-            if nueva_revision {
-                plan.reiniciar_flujo();
-            }
+
             if volver_a_medir {
                 c.asistente.empezar();
                 plan.reiniciar_flujo();
@@ -569,7 +606,10 @@ fn aplicar_plan(c: &mut Centro, _s: &Lectura, lista: &[Accion]) {
             detalle: a.detalle.clone(),
         })
         .collect();
-    if pasos.is_empty() {
+    if pasos.is_empty()
+        || pasos.len() != c.optimizacion.pasos.len()
+        || pasos.len() != seleccion.len()
+    {
         c.optimizacion.mensaje =
             "Los objetivos cambiaron justo antes de aplicar. Vuelve a revisar la selección.".into();
         return;
@@ -681,6 +721,15 @@ mod pruebas {
             porcentaje: 0.,
             cpu: 0.,
         };
+        c.asistente.tareas.seleccion.push((333, 123));
+        assert!(
+            !acciones(&c, &s)
+                .iter()
+                .find(|a| a.id == "ram")
+                .unwrap()
+                .lista
+        );
+        c.asistente.tareas.seleccion.clear();
         let sin_datos = acciones(&c, &s);
         assert!(sin_datos.iter().all(|a| !a.lista || a.id == "dns"));
         assert!(

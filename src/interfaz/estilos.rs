@@ -8,7 +8,7 @@ pub const ESPACIO_4: f32 = 16.0;
 pub const ESPACIO_6: f32 = 24.0;
 /// Radios únicos de controles y superficies.
 pub const RADIO_CONTROL: u8 = 8;
-pub const RADIO_TARJETA: u8 = 12;
+pub const RADIO_TARJETA: u8 = 17;
 /// Transición breve solo para movimiento (nunca para interpolar cifras).
 pub const DURACION_MOVIMIENTO: f32 = 0.15;
 
@@ -52,7 +52,7 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     visuales.widgets.noninteractive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
     visuales.weak_text_color = Some(color_secundario());
     // Todos los controles heredan la paleta, incluidos desplegables y campos de búsqueda.
-    visuales.widgets.inactive.bg_stroke = egui::Stroke::new(1_f32, color_borde());
+    visuales.widgets.inactive.bg_stroke = egui::Stroke::NONE;
     visuales.widgets.hovered.bg_stroke =
         egui::Stroke::new(1.5_f32, color_acento().gamma_multiply(0.65));
     visuales.widgets.active.bg_stroke = egui::Stroke::new(1_f32, color_acento());
@@ -80,7 +80,7 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
         estilo.spacing.scroll = egui::style::ScrollStyle::solid();
         estilo.spacing.scroll.bar_width = 7.;
         estilo.spacing.scroll.bar_inner_margin = 9.;
-        estilo.spacing.item_spacing = egui::vec2(ESPACIO_2, ESPACIO_1);
+        estilo.spacing.item_spacing = egui::vec2(ESPACIO_3, ESPACIO_1 + 2.);
         estilo.spacing.button_padding = egui::vec2(12.0, 8.0);
         estilo.spacing.interact_size.y = 32.0;
         estilo.visuals.menu_corner_radius = egui::CornerRadius::same(RADIO_CONTROL);
@@ -135,37 +135,37 @@ pub fn tono(oscuro: [u8; 3], claro: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 pub fn color_fondo() -> egui::Color32 {
-    tono([13, 20, 28], [244, 247, 250])
+    tono([10, 13, 20], [241, 244, 249])
 }
 pub fn color_barra_lateral() -> egui::Color32 {
-    tono([16, 25, 35], [255, 255, 255])
+    tono([15, 19, 29], [250, 251, 254])
 }
 pub fn color_superficie() -> egui::Color32 {
-    tono([22, 33, 45], [255, 255, 255])
+    tono([22, 27, 40], [255, 255, 255])
 }
 pub fn color_superficie_suave() -> egui::Color32 {
-    tono([30, 45, 60], [232, 238, 244])
+    tono([31, 38, 55], [232, 238, 247])
 }
 pub fn color_pista() -> egui::Color32 {
-    tono([44, 62, 80], [213, 223, 233])
+    tono([48, 58, 79], [208, 220, 237])
 }
 pub fn color_borde() -> egui::Color32 {
-    tono([38, 54, 70], [216, 226, 236])
+    tono([42, 51, 71], [218, 225, 237])
 }
 pub fn color_seleccion() -> egui::Color32 {
-    tono([24, 59, 63], [214, 238, 234])
+    tono([36, 62, 69], [209, 244, 238])
 }
 pub fn color_texto() -> egui::Color32 {
-    tono([239, 245, 250], [20, 34, 52])
+    tono([244, 247, 255], [21, 29, 51])
 }
 pub fn color_acento() -> egui::Color32 {
-    tono([55, 214, 190], [0, 111, 101])
+    tono([101, 235, 205], [0, 101, 90])
 }
 pub fn color_memoria() -> egui::Color32 {
-    tono([130, 174, 255], [35, 92, 172])
+    tono([171, 162, 255], [81, 61, 173])
 }
 pub fn color_secundario() -> egui::Color32 {
-    tono([169, 184, 200], [72, 91, 112])
+    tono([170, 183, 207], [75, 87, 112])
 }
 pub fn color_coral() -> egui::Color32 {
     tono([255, 145, 130], [158, 46, 32])

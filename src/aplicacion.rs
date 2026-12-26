@@ -11,6 +11,8 @@ type Inventario = (
 );
 
 pub struct AplicacionPulzeh {
+    #[cfg(debug_assertions)]
+    galeria: Option<crate::galeria::Galeria>,
     recorrido: Option<(Instant, usize)>,
     consultas_inventario: usize,
     logo_pulzeh: egui::TextureHandle,
@@ -78,6 +80,8 @@ impl AplicacionPulzeh {
         let gpu = sistema::rendimiento::vigilar_gpu();
 
         Self {
+            #[cfg(debug_assertions)]
+            galeria: crate::galeria::Galeria::nueva(),
             recorrido: std::env::args()
                 .any(|a| a == "--recorrido-prueba")
                 .then(|| (Instant::now(), 0)),
@@ -119,6 +123,10 @@ impl eframe::App for AplicacionPulzeh {
     }
 
     fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
+        #[cfg(debug_assertions)]
+        if let Some(g) = &mut self.galeria {
+            g.actualizar(contexto, &mut self.centro, &mut self.vista_actual);
+        }
         // Recorrido de aceptación explícito. No ejecuta ninguna intervención.
         if let Some((inicio, paso)) = &mut self.recorrido {
             let seg = inicio.elapsed().as_secs();
@@ -201,6 +209,24 @@ impl eframe::App for AplicacionPulzeh {
             .utilidades
             .resultado_copia(&mut self.centro.historial);
         self.centro.asistente.recibir();
+        // Los resultados llegan incluso si el usuario deja abierta otra vista.
+        for resultado in self.centro.optimizacion.recibir() {
+            if resultado.id == "disco" {
+                self.actualizar_disco = true;
+                self.centro.asistente.temporales = None;
+            }
+            if resultado.id == "ram" {
+                self.centro.asistente.tareas.seleccion.clear();
+            }
+            self.centro.historial.registrar(
+                &resultado.titulo,
+                resultado.estado.etiqueta(),
+                "",
+                "",
+                0,
+                false,
+            );
+        }
         let termico = self.vista_actual == modelos::Vista::Hardware
             || (self.vista_actual == modelos::Vista::Inicio
                 && self.centro.asistente.herramienta == Some(6));
@@ -281,6 +307,11 @@ impl eframe::App for AplicacionPulzeh {
                 self.centro.motor = d.maximo;
                 self.centro.gpu_pid = d.por_pid;
             }
+            // Al volver de una pausa no extendemos la última lectura de GPU.
+            if !gpu_visible {
+                self.centro.motor = None;
+                self.centro.gpu_pid.clear();
+            }
             if let Some(valor) = self.centro.motor {
                 let serie = &mut self.centro.historial_gpu;
                 if serie.len() >= 60 {
@@ -321,6 +352,10 @@ impl eframe::App for AplicacionPulzeh {
                 self.historial_cpu.pop_front();
             }
             self.historial_cpu.push_back(uso_cpu);
+            self.centro.instantes.push_back(ahora);
+            if self.centro.instantes.len() > 60 {
+                self.centro.instantes.pop_front();
+            }
 
             // Reiniciamos el reloj para la siguiente actualización.
             self.ultima_actualizacion = ahora;
@@ -350,6 +385,7 @@ impl eframe::App for AplicacionPulzeh {
                     procesos: matches!(
                         self.vista_actual,
                         modelos::Vista::Procesos
+                            | modelos::Vista::Optimizar
                             | modelos::Vista::Internet
                             | modelos::Vista::Centro
                             | modelos::Vista::Dashboard
@@ -431,7 +467,18 @@ impl eframe::App for AplicacionPulzeh {
                 self.centro.asistente.empezar();
             }
             if nueva_vista != self.vista_actual {
+                if self.vista_actual == modelos::Vista::Optimizar
+                    && self.centro.optimizacion.fase
+                        == sistema::plan::FaseOptimizacion::Confirmacion
+                {
+                    self.centro.optimizacion.fase = sistema::plan::FaseOptimizacion::Seleccion;
+                    self.centro.optimizacion.confirmar = false;
+                }
+                if nueva_vista == modelos::Vista::Procesos {
+                    self.centro.seccion_procesos = 0;
+                }
                 self.centro.utilidades.salir_vista();
+                self.centro.confirmar_dns = false;
                 self.actualizar_disco |= nueva_vista == modelos::Vista::Espacio;
             }
             self.vista_actual = nueva_vista;

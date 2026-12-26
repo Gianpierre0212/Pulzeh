@@ -2,12 +2,12 @@ use crate::interfaz::estilos::{RADIO_CONTROL, RADIO_TARJETA};
 use crate::modelos::Vista;
 use crate::sistema::red::EstadisticasRed;
 use eframe::egui;
-use egui_plot::{Line, Plot, PlotPoints, Points};
 
 const ESPACIADO_SECCION: f32 = crate::interfaz::estilos::ESPACIO_3;
 
 #[derive(Clone, Copy)]
 enum Icono {
+    Ajustes,
     Caja,
     Disco,
     Termometro,
@@ -70,182 +70,55 @@ pub fn mostrar(
             }
         }
     }
-    let ancho_logo = 72.0;
-    let tamano_original_logo = logo_pulzeh.size_vec2();
-    let alto_logo = ancho_logo * tamano_original_logo.y / tamano_original_logo.x;
-
-    egui::SidePanel::left("navegacion_pulzeh")
+    use super::estilos::*;
+    // El carril siempre deja sitio para las nueve rutas, incluso al reducir la altura.
+    egui::SidePanel::left("rutas")
+        .exact_width(105.)
         .resizable(false)
-        .show_separator_line(true)
-        .exact_width(180.0)
+        .show_separator_line(false)
         .frame(
             egui::Frame::new()
-                .fill(super::estilos::color_barra_lateral())
-                .inner_margin(egui::Margin::symmetric(12, 14))
-                .stroke(egui::Stroke::NONE),
+                .fill(color_barra_lateral())
+                .inner_margin(egui::Margin::symmetric(7, 10)),
         )
         .show(contexto, |ui| {
-            // Reservamos el pie antes de medir el menú, incluso en ventanas bajas.
             let alto = ui.available_height();
-            let compacto = alto < 665.;
-            let menu = (alto - 86.).max(1.);
-            egui::ScrollArea::vertical()
-                .id_salt("menu")
-                .max_height(menu)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    if !compacto {
-                        ui.add_space(4.0);
-                        ui.vertical_centered(|ui| {
-                            // El PNG es transparente. El tinte conserva su alfa y da contraste en ambos temas.
-                            let tinta = super::estilos::tono([255, 255, 255], [18, 74, 82]);
-                            ui.add(
-                                egui::Image::new(logo_pulzeh)
-                                    .tint(tinta)
-                                    .fit_to_exact_size(egui::vec2(ancho_logo, alto_logo)),
-                            );
-                            ui.add_space(2.);
-                            ui.label(
-                                egui::RichText::new("CONTROL DEL SISTEMA")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(super::estilos::color_secundario()),
-                            );
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
-                            let tinta = super::estilos::tono([255, 255, 255], [18, 74, 82]);
-                            ui.add(
-                                egui::Image::new(logo_pulzeh).tint(tinta).fit_to_exact_size(
-                                    egui::vec2(42., 42. * alto_logo / ancho_logo),
-                                ),
-                            );
-                            ui.label(titular("PULZEH", 18.).color(super::estilos::color_texto()));
-                        });
-                    }
-                    ui.add_space(10.);
-                    // Navegación agrupada: principal, equipo y gestión.
-                    type EntradaNav = (Vista, Icono, &'static str);
-                    let grupos: [(&str, &[EntradaNav]); 3] = [
-                        (
-                            "Principal",
-                            &[
-                                (Vista::Inicio, Icono::Resumen, "Inicio"),
-                                (Vista::Optimizar, Icono::Brillo, "Optimizar"),
-                                (Vista::Dashboard, Icono::Procesos, "Rendimiento"),
-                            ],
-                        ),
-                        (
-                            "Equipo",
-                            &[
-                                (Vista::Hardware, Icono::Hardware, "Hardware"),
-                                (Vista::Procesos, Icono::Lista, "Procesos"),
-                                (Vista::Espacio, Icono::Disco, "Almacenamiento"),
-                                (Vista::Internet, Icono::Red, "Internet"),
-                            ],
-                        ),
-                        (
-                            "Gestión",
-                            &[
-                                (Vista::Utilidades, Icono::Caja, "Herramientas"),
-                                (Vista::Centro, Icono::Brillo, "Preferencias"),
-                            ],
-                        ),
-                    ];
-                    for (indice, (grupo, entradas)) in grupos.into_iter().enumerate() {
-                        if indice > 0 {
-                            ui.add_space(if compacto { 4. } else { 10. });
-                        }
-                        if !compacto {
-                            ui.label(
-                                egui::RichText::new(grupo.to_uppercase())
-                                    .size(10.0)
-                                    .strong()
-                                    .color(super::estilos::color_secundario()),
-                            );
-                            ui.add_space(2.);
-                        }
-                        ui.spacing_mut().item_spacing.y = if compacto { 2. } else { 4. };
-                        for &(vista, icono, titulo) in entradas {
-                            let atajo = match vista {
-                                Vista::Inicio => "Alt+1",
-                                Vista::Dashboard => "Alt+2",
-                                Vista::Hardware => "Alt+3",
-                                Vista::Procesos => "Alt+4",
-                                Vista::Espacio => "Alt+5",
-                                Vista::Utilidades => "Alt+6",
-                                Vista::Centro => "Alt+7",
-                                Vista::Optimizar => "Alt+8",
-                                Vista::Internet => "Alt+9",
-                            };
-                            if boton_navegacion(ui, icono, titulo, vista_actual == vista, atajo) {
-                                nueva_vista = Some(vista);
-                            }
-                        }
-                    }
-                });
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                use super::estilos::*;
-                let (r, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 82.),
-                    egui::Sense::hover(),
-                );
-                let p = ui.painter();
-                p.rect_stroke(
-                    egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 1.)),
-                    0.,
-                    egui::Stroke::new(1_f32, color_borde()),
-                    egui::StrokeKind::Inside,
-                );
-                let ahorro = centro.perfil.intervalo_segundos(centro.ahorro) > 1;
-                let color = if ahorro {
-                    color_ambar()
-                } else {
-                    color_acento()
-                };
-                let punto = r.min + egui::vec2(8., 20.);
-                p.circle_filled(punto, 4., color);
-                p.text(
-                    punto + egui::vec2(10., 0.),
-                    egui::Align2::LEFT_CENTER,
-                    if ahorro { "Ahorro" } else { "En vivo" },
-                    egui::FontId::proportional(14.),
-                    color_texto(),
-                );
-                p.text(
-                    r.right_top() + egui::vec2(-4., 20.),
-                    egui::Align2::RIGHT_CENTER,
-                    if ahorro { "Cada 3 s" } else { "Cada 1 s" },
-                    egui::FontId::proportional(12.),
-                    color_secundario(),
-                );
-                let alerta = centro.alerta_cpu.activa || centro.alerta_ram.activa;
-                p.text(
-                    r.min + egui::vec2(8., 43.),
-                    egui::Align2::LEFT_CENTER,
-                    match (centro.alerta_cpu.activa, centro.alerta_ram.activa) {
-                        (true, true) => "CPU y RAM altas",
-                        (true, false) => "CPU alta",
-                        (false, true) => "RAM alta",
-                        _ => "Sin alertas",
-                    },
-                    egui::FontId::proportional(12.5),
-                    if alerta {
-                        color_coral()
-                    } else {
-                        color_secundario()
-                    },
-                );
-                p.text(
-                    r.min + egui::vec2(8., 64.),
-                    egui::Align2::LEFT_CENTER,
-                    concat!("PULZEH  ·  v", env!("CARGO_PKG_VERSION")),
-                    egui::FontId::proportional(12.),
-                    color_secundario(),
+            let h = ((alto - 118.) / 9.).clamp(47., 70.);
+            ui.spacing_mut().item_spacing.y = 2.;
+            ui.vertical_centered(|ui| {
+                let tam = logo_pulzeh.size_vec2();
+                ui.add(
+                    egui::Image::new(logo_pulzeh)
+                        .tint(tono([255, 255, 255], [20, 80, 90]))
+                        .fit_to_exact_size(tam * (57. / tam.x)),
                 );
             });
+            ui.add_space(10.);
+            for (vista, icono, titulo, atajo) in [
+                (Vista::Inicio, Icono::Resumen, "Inicio", "Alt+1"),
+                (Vista::Optimizar, Icono::Brillo, "Optimizar", "Alt+8"),
+                (Vista::Dashboard, Icono::Procesos, "Rendimiento", "Alt+2"),
+                (Vista::Hardware, Icono::Hardware, "Hardware", "Alt+3"),
+                (Vista::Procesos, Icono::Lista, "Procesos", "Alt+4"),
+                (Vista::Espacio, Icono::Disco, "Espacio", "Alt+5"),
+                (Vista::Internet, Icono::Red, "Internet", "Alt+9"),
+                (Vista::Utilidades, Icono::Caja, "Herramientas", "Alt+6"),
+                (Vista::Centro, Icono::Ajustes, "Preferencias", "Alt+7"),
+            ] {
+                if boton_navegacion(ui, icono, titulo, vista_actual == vista, atajo, h) {
+                    nueva_vista = Some(vista);
+                }
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                        .size(11.)
+                        .color(color_secundario()),
+                );
+                let ritmo = centro.perfil.intervalo_segundos(centro.ahorro);
+                ui.label(titular(format!("●  En vivo  {ritmo} s"), 11.).color(color_acento()));
+            });
         });
-
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
@@ -266,6 +139,39 @@ pub fn mostrar(
                         .inner_margin(egui::Margin::symmetric(16, 20))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
+                            if vista_actual != Vista::Inicio {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        titular(
+                                            match vista_actual {
+                                                Vista::Optimizar | Vista::Utilidades => {
+                                                    "MANTENIMIENTO"
+                                                }
+                                                Vista::Centro => "PERSONALIZACIÓN",
+                                                _ => "MONITOR DEL SISTEMA",
+                                            },
+                                            11.,
+                                        )
+                                        .color(color_acento()),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .button(if centro.claro {
+                                                    "Tema oscuro"
+                                                } else {
+                                                    "Tema claro"
+                                                })
+                                                .clicked()
+                                            {
+                                                centro.claro = !centro.claro;
+                                            }
+                                            ui.weak(centro.perfil.nombre());
+                                        },
+                                    );
+                                });
+                            }
                             match vista_actual {
                                 Vista::Optimizar => {
                                     nueva_vista = nueva_vista
@@ -279,26 +185,35 @@ pub fn mostrar(
                                         None,
                                     );
                                     ui.add_space(12.);
-                                    ui.label(titular("Diagnóstico de conexión", 17.));
-                                    ui.add_space(4.);
-                                    tarjeta(ui, |ui| {
-                                        inicio::contenido_herramienta(
-                                            ui,
-                                            centro,
-                                            sistema,
-                                            estadisticas_red,
-                                            historial_cpu,
-                                            historial_memoria,
-                                            filtro_procesos,
-                                            2,
-                                            &mut nueva_vista,
-                                        )
-                                    });
-                                    ui.add_space(12.);
-                                    ui.label(titular("Conexión local y tráfico", 17.));
-                                    ui.add_space(4.);
-                                    internet::local(ui, centro, estadisticas_red);
-                                    mostrar_tarjeta_red(ui, estadisticas_red, centro);
+                                    pestanas(
+                                        ui,
+                                        &mut centro.seccion_internet,
+                                        &["Actividad", "Diagnóstico", "Wi-Fi y aplicaciones"],
+                                    );
+                                    match centro.seccion_internet {
+                                        1 => {
+                                            ui.add_space(4.);
+                                            tarjeta(ui, |ui| {
+                                                inicio::contenido_herramienta(
+                                                    ui,
+                                                    centro,
+                                                    sistema,
+                                                    estadisticas_red,
+                                                    historial_cpu,
+                                                    historial_memoria,
+                                                    filtro_procesos,
+                                                    2,
+                                                    &mut nueva_vista,
+                                                )
+                                            });
+                                            ui.add_space(12.);
+                                        }
+                                        2 => {
+                                            ui.add_space(4.);
+                                            internet::local(ui, centro, estadisticas_red);
+                                        }
+                                        _ => mostrar_tarjeta_red(ui, estadisticas_red, centro),
+                                    }
                                 }
                                 Vista::Espacio => {
                                     utilidades::espacio(ui, &mut centro.utilidades, discos)
@@ -382,6 +297,7 @@ pub fn mostrar(
 mod inicio;
 mod internet;
 mod optimizacion;
+mod panorama;
 mod utilidades;
 use inicio::{inicio, titular};
 fn boton_navegacion(
@@ -390,9 +306,10 @@ fn boton_navegacion(
     titulo: &str,
     seleccionado: bool,
     atajo: &str,
+    alto: f32,
 ) -> bool {
     let (rectangulo, respuesta) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), alto), egui::Sense::click());
     respuesta.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, seleccionado, titulo)
     });
@@ -400,50 +317,41 @@ fn boton_navegacion(
         && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
     let enfocado = respuesta.has_focus();
 
-    // Una única selección activa con el color de acento; el resto es neutro.
-    let acento = super::estilos::color_acento();
-    let pintor = ui.painter();
-    let fondo = if seleccionado {
-        super::estilos::color_seleccion()
+    use super::estilos::*;
+    let acento = color_acento();
+    let pintor = ui.painter_at(rectangulo);
+    let color = if seleccionado {
+        acento
     } else if respuesta.hovered() {
-        super::estilos::color_superficie_suave()
+        color_texto()
     } else {
-        egui::Color32::TRANSPARENT
+        color_secundario()
     };
-    if fondo != egui::Color32::TRANSPARENT {
-        pintor.rect_filled(rectangulo, egui::CornerRadius::same(RADIO_CONTROL), fondo);
-    }
-    if seleccionado {
+    if seleccionado || respuesta.hovered() {
         pintor.rect_filled(
-            egui::Rect::from_min_max(
-                rectangulo.left_top() + egui::vec2(1.0, 8.0),
-                rectangulo.left_bottom() + egui::vec2(4.0, -8.0),
-            ),
-            egui::CornerRadius::same(2),
-            acento,
+            rectangulo,
+            13,
+            if seleccionado {
+                color_seleccion()
+            } else {
+                color_superficie_suave()
+            },
         );
     }
-
-    let color_icono = if seleccionado {
-        acento
-    } else {
-        super::estilos::color_secundario()
-    };
-    let rectangulo_icono = egui::Rect::from_center_size(
-        egui::pos2(rectangulo.left() + 21.0, rectangulo.center().y),
-        egui::vec2(19.0, 19.0),
+    let centro = rectangulo.center();
+    let tam = (alto * 0.36).min(22.);
+    pintar_icono(
+        &pintor,
+        egui::Rect::from_center_size(centro - egui::vec2(0., 8.), egui::Vec2::splat(tam)),
+        icono,
+        color,
     );
-    pintar_icono(pintor, rectangulo_icono, icono, color_icono);
     pintor.text(
-        egui::pos2(rectangulo.left() + 38.0, rectangulo.center().y),
-        egui::Align2::LEFT_CENTER,
+        centro + egui::vec2(0., tam * 0.63),
+        egui::Align2::CENTER_CENTER,
         titulo,
-        egui::FontId::proportional(14.5),
-        if seleccionado {
-            super::estilos::color_texto()
-        } else {
-            super::estilos::color_secundario()
-        },
+        egui::FontId::proportional(12.),
+        color,
     );
     if enfocado {
         pintor.rect_stroke(
@@ -471,6 +379,15 @@ fn pintar_icono(pintor: &egui::Painter, rect: egui::Rect, icono: Icono, color: e
     let trazo = egui::Stroke::new((ancho * 0.065).max(1.5), color);
 
     match icono {
+        Icono::Ajustes => {
+            for (i, x) in [-0.17, 0.15, -0.08].into_iter().enumerate() {
+                let c = centro + egui::vec2(0., (i as f32 - 1.) * 0.31 * ancho);
+                let d = egui::vec2(ancho * 0.43, 0.);
+                let b = c + egui::vec2(x * ancho, 0.);
+                pintor.line_segment([c - d, c + d], trazo);
+                pintor.circle_filled(b, ancho * 0.125, color);
+            }
+        }
         Icono::Caja => {
             for x in [-0.22, 0.22] {
                 for y in [-0.22, 0.22] {
@@ -783,39 +700,21 @@ fn mostrar_dashboard(
 
     ui.add_space(ESPACIADO_SECCION);
 
-    let puntos_cpu: PlotPoints = historial_cpu
-        .iter()
-        .enumerate()
-        .map(|(indice, valor)| [indice as f64, *valor as f64])
-        .collect();
-    let puntos_memoria: PlotPoints = historial_memoria
-        .iter()
-        .enumerate()
-        .map(|(indice, valor)| [indice as f64, *valor as f64])
-        .collect();
-
-    ui.columns(2, |columnas| {
-        tarjeta_grafico(
-            &mut columnas[0],
-            "CPU",
-            "historial_cpu",
-            puntos_cpu,
-            super::estilos::color_acento(),
-            historial_cpu.back().copied().unwrap_or(uso_cpu_actual),
-            historial_cpu.len().saturating_sub(1) as f64,
-        );
-        tarjeta_grafico(
-            &mut columnas[1],
-            "Memoria RAM",
-            "historial_memoria",
-            puntos_memoria,
-            super::estilos::color_memoria(),
-            historial_memoria
-                .back()
-                .copied()
-                .unwrap_or(porcentaje_memoria),
-            historial_memoria.len().saturating_sub(1) as f64,
-        );
+    ui.columns(2, |cols| {
+        for (ui, (serie, nombre, color)) in cols.iter_mut().zip([
+            (historial_cpu, "Procesador", super::estilos::color_acento()),
+            (
+                historial_memoria,
+                "Memoria RAM",
+                super::estilos::color_memoria(),
+            ),
+        ]) {
+            let datos = inicio::muestras(
+                &serie.iter().copied().collect::<Vec<_>>(),
+                &centro.instantes,
+            );
+            tarjeta(ui, |ui| panorama::curva(ui, &datos, nombre, false, color));
+        }
     });
     ui.add_space(ESPACIADO_SECCION);
     mostrar_tarjeta_red(ui, estadisticas_red, centro);
@@ -840,37 +739,48 @@ fn mostrar_cabecera_dashboard(
 }
 
 // Cabecera común: mismo lenguaje visual en todas las pantallas.
-fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
+fn pestanas(ui: &mut egui::Ui, actual: &mut usize, nombres: &[&str]) {
     use super::estilos::*;
-    let icono = match titulo {
-        "Almacenamiento" => Icono::Disco,
-        "Herramientas" => Icono::Caja,
-        "Internet" => Icono::Red,
-        "Optimizar equipo" => Icono::Brillo,
-        "Hardware" => Icono::Hardware,
-        "Aplicaciones y procesos" => Icono::Lista,
-        _ => Icono::Resumen,
-    };
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
-            ui.label(titular(titulo, 26.));
-            ui.label(
-                egui::RichText::new(subtitulo)
-                    .size(13.5)
-                    .color(color_secundario()),
+    ui.add_space(6.);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        for (i, nombre) in nombres.iter().enumerate() {
+            let activo = *actual == i;
+            let respuesta = ui.add(
+                egui::Button::new(titular(*nombre, 14.).color(if activo {
+                    color_acento()
+                } else {
+                    color_secundario()
+                }))
+                .fill(if activo {
+                    color_seleccion()
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
+                .corner_radius(15),
             );
-        });
-        if let Some(e) = estado {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                insignia_estado(ui, e)
-            });
-        } else {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                mostrar_icono(ui, icono, 20., color_acento());
-            });
+            if respuesta.clicked() {
+                *actual = i;
+            }
         }
     });
+    ui.add_space(8.);
+}
+
+fn mostrar_cabecera(ui: &mut egui::Ui, titulo: &str, subtitulo: &str, estado: Option<&str>) {
+    use super::estilos::*;
+    ui.horizontal(|ui| {
+        ui.label(titular(titulo, 29.));
+        if let Some(e) = estado {
+            insignia_estado(ui, e);
+        }
+    });
+    ui.label(
+        egui::RichText::new(subtitulo)
+            .color(color_secundario())
+            .size(14.),
+    );
+    ui.add_space(3.);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -935,94 +845,6 @@ fn tarjeta_recurso(
     });
 }
 
-fn tarjeta_grafico(
-    ui: &mut egui::Ui,
-    titulo: &str,
-    id: &'static str,
-    puntos: PlotPoints,
-    color: egui::Color32,
-    valor_actual: f32,
-    ultimo_x: f64,
-) {
-    tarjeta(ui, |ui| {
-        ui.horizontal(|ui| {
-            let icono = if titulo == "CPU" {
-                Icono::Cpu
-            } else {
-                Icono::Memoria
-            };
-            mostrar_icono(ui, icono, 25.0, color);
-            ui.label(
-                egui::RichText::new(titulo)
-                    .strong()
-                    .color(super::estilos::color_texto()),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::Frame::new()
-                    .fill(color.gamma_multiply(0.13))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(format!("{valor_actual:.1}%"))
-                                .small()
-                                .strong()
-                                .color(color),
-                        );
-                    });
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new("Historial reciente")
-                        .small()
-                        .color(super::estilos::color_secundario()),
-                );
-            });
-        });
-        ui.add_space(7.0);
-        Plot::new(id)
-            .height((ui.ctx().content_rect().height() * 0.20).clamp(120., 214.))
-            .show_background(false)
-            // El eje vertical siempre representa el rango real de 0 a 100 %.
-            .default_y_bounds(0.0, 100.0)
-            // El eje temporal crece con cada muestra hasta completar el minuto.
-            .default_x_bounds(0.0, ultimo_x.max(1.0))
-            .show_axes([false, true])
-            .show_grid([true, true])
-            .y_grid_spacer(|_| {
-                (0..=4)
-                    .map(|indice| egui_plot::GridMark {
-                        value: indice as f64 * 25.0,
-                        step_size: 25.0,
-                    })
-                    .collect()
-            })
-            .y_axis_formatter(|marca, _| format!("{:.0}%", marca.value))
-            // La rueda desplaza el panel; no altera el zoom ni los valores del gráfico.
-            .allow_scroll(false)
-            .allow_zoom(false)
-            .allow_drag(false)
-            .allow_double_click_reset(false)
-            // No mostramos la lectura flotante x/y que tapaba el título y la curva.
-            .show_x(false)
-            .show_y(false)
-            .cursor_color(egui::Color32::TRANSPARENT)
-            .show(ui, |plot| {
-                plot.line(
-                    Line::new(titulo, puntos)
-                        .color(color)
-                        .width(2.3_f32)
-                        .fill(0.0_f32)
-                        .fill_alpha(0.18_f32),
-                );
-                plot.points(
-                    Points::new("Medición actual", vec![[ultimo_x, valor_actual as f64]])
-                        .color(color)
-                        .radius(4.2_f32),
-                );
-            });
-    });
-}
-
 #[allow(clippy::too_many_arguments)]
 fn mostrar_hardware(
     ui: &mut egui::Ui,
@@ -1042,206 +864,265 @@ fn mostrar_hardware(
         None,
     );
     ui.add_space(ESPACIADO_SECCION);
-    ui.label(titular("Inventario", 17.));
-    ui.add_space(4.);
+    pestanas(
+        ui,
+        &mut centro.seccion_hardware,
+        &["Equipo", "Núcleos", "Unidades", "Energía y sensores"],
+    );
+    let seccion = centro.seccion_hardware;
+    if seccion == 0 {
+        ui.add_space(4.);
 
-    let modelo_cpu = if sistema.marca.is_empty() {
-        "No disponible"
-    } else {
-        &sistema.marca
-    };
-    if !centro.firmware.is_empty() {
-        detalle_plegable(
-            ui,
-            "Placa, BIOS y módulos de memoria · SMBIOS",
-            "firmware",
-            |ui| {
-                egui::Grid::new("modulos").striped(true).show(ui, |ui| {
-                    for (titulo, dato) in &centro.firmware {
-                        ui.strong(titulo);
-                        ui.label(dato);
-                        ui.end_row();
-                    }
-                });
-            },
-        );
-        ui.add_space(10.);
-    }
-    let nucleos_logicos = sistema.nucleos.len();
-    static FISICOS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let nucleos_fisicos = FISICOS.get_or_init(|| {
-        sysinfo::System::physical_core_count().map_or_else(|| "—".into(), |v| v.to_string())
-    });
-
-    ui.columns(2, |columnas| {
-        tarjeta_detalle(
-            &mut columnas[0],
-            "PROCESADOR",
-            modelo_cpu,
-            &format!("{nucleos_fisicos} núcleos físicos · {nucleos_logicos} lógicos"),
-            super::estilos::color_acento(),
-        );
-        tarjeta_detalle(
-            &mut columnas[1],
-            "MEMORIA RAM",
-            &format!("{memoria_total_gb:.2} GB detectados"),
-            &format!("En uso: {memoria_usada_gb:.2} GB"),
-            super::estilos::color_memoria(),
-        );
-    });
-
-    ui.add_space(ESPACIADO_SECCION);
-    ui.columns(2, |cols| {
-        tarjeta_detalle(
-            &mut cols[0],
-            "SISTEMA OPERATIVO",
-            &format!("{nombre_sistema} {version_sistema}"),
-            &centro.ultima,
-            super::estilos::color_acento(),
-        );
-        tarjeta_detalle(
-            &mut cols[1],
-            "GRÁFICOS",
-            if centro.gpu.is_empty() {
-                "Consultando adaptadores…"
-            } else {
-                &centro.gpu
-            },
-            &centro.motor.map_or_else(
-                || "Actividad no disponible".into(),
-                |v| format!("Motor más ocupado · {v:.1}%"),
-            ),
-            super::estilos::color_memoria(),
-        );
-    });
-    ui.add_space(ESPACIADO_SECCION);
-    tarjeta(ui, |ui| {
-        use super::estilos::*;
-        ui.horizontal(|ui| {
-            ui.label(titular("Uso por núcleo lógico", 19.));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    titular(format!("CPU total   {:.1}%", sistema.cpu), 16.).color(color_acento()),
-                );
-            });
-        });
-        ui.colored_label(
-            color_secundario(),
-            "Lecturas instantáneas · Las alertas se calculan con la CPU total y la RAM.",
-        );
-        ui.add_space(8.);
-        if sistema.nucleos.is_empty() {
-            ui.label("Esperando datos del procesador…");
-            return;
+        let modelo_cpu = if sistema.marca.is_empty() {
+            "No disponible"
+        } else {
+            &sistema.marca
+        };
+        if !centro.firmware.is_empty() {
+            detalle_plegable(
+                ui,
+                "Placa, BIOS y módulos de memoria · SMBIOS",
+                "firmware",
+                |ui| {
+                    egui::Grid::new("modulos").striped(true).show(ui, |ui| {
+                        for (titulo, dato) in &centro.firmware {
+                            ui.strong(titulo);
+                            ui.label(dato);
+                            ui.end_row();
+                        }
+                    });
+                },
+            );
+            ui.add_space(10.);
         }
-        // Mantenemos cada procesador en la misma celda aunque varíen sus cifras.
-        let n = ((ui.available_width() + 10.) / 185.).floor().clamp(1., 4.) as usize;
-        ui.spacing_mut().item_spacing = egui::vec2(10., 10.);
-        for (fila, grupo) in sistema.nucleos.chunks(n).enumerate() {
-            ui.columns(n, |columnas| {
-                for (i, cpu) in grupo.iter().enumerate() {
-                    let ui = &mut columnas[i];
-                    let (r, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 77.),
-                        egui::Sense::hover(),
+        let nucleos_logicos = sistema.nucleos.len();
+        static FISICOS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let nucleos_fisicos = FISICOS.get_or_init(|| {
+            sysinfo::System::physical_core_count().map_or_else(|| "—".into(), |v| v.to_string())
+        });
+
+        ui.columns(2, |columnas| {
+            tarjeta_detalle(
+                &mut columnas[0],
+                "PROCESADOR",
+                modelo_cpu,
+                &format!("{nucleos_fisicos} núcleos físicos · {nucleos_logicos} lógicos"),
+                super::estilos::color_acento(),
+            );
+            tarjeta_detalle(
+                &mut columnas[1],
+                "MEMORIA RAM",
+                &format!("{memoria_total_gb:.2} GB detectados"),
+                &format!("En uso: {memoria_usada_gb:.2} GB"),
+                super::estilos::color_memoria(),
+            );
+        });
+
+        ui.add_space(ESPACIADO_SECCION);
+        ui.columns(2, |cols| {
+            tarjeta_detalle(
+                &mut cols[0],
+                "SISTEMA OPERATIVO",
+                &format!("{nombre_sistema} {version_sistema}"),
+                &centro.ultima,
+                super::estilos::color_acento(),
+            );
+            tarjeta_detalle(
+                &mut cols[1],
+                "GRÁFICOS",
+                if centro.gpu.is_empty() {
+                    "Consultando adaptadores…"
+                } else {
+                    &centro.gpu
+                },
+                &centro.motor.map_or_else(
+                    || "Actividad no disponible".into(),
+                    |v| format!("Motor más ocupado · {v:.1}%"),
+                ),
+                super::estilos::color_memoria(),
+            );
+        });
+        ui.add_space(ESPACIADO_SECCION);
+    }
+    if seccion == 1 {
+        tarjeta(ui, |ui| {
+            use super::estilos::*;
+            ui.horizontal(|ui| {
+                ui.label(titular("Carga por núcleo lógico", 19.));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        titular(format!("CPU total   {:.1}%", sistema.cpu), 16.)
+                            .color(color_acento()),
                     );
-                    if !ui.is_rect_visible(r) {
-                        continue;
-                    }
-                    let p = ui.painter();
-                    p.rect_filled(r, 11., color_superficie_suave());
-                    let inicio = r.min + egui::vec2(12., 18.);
-                    p.text(
-                        inicio,
-                        egui::Align2::LEFT_CENTER,
-                        format!("CPU {:02}", fila * n + i + 1),
-                        egui::FontId::proportional(15.),
-                        color_texto(),
-                    );
-                    p.text(
-                        r.right_top() + egui::vec2(-12., 18.),
-                        egui::Align2::RIGHT_CENTER,
-                        format!("{:.1}%", cpu.uso),
-                        egui::FontId::proportional(15.),
-                        color_acento(),
-                    );
-                    let pista = egui::Rect::from_min_size(
-                        inicio + egui::vec2(0., 16.),
-                        egui::vec2(r.width() - 24., 7.),
-                    );
-                    p.rect_filled(pista, 4., color_pista());
-                    let ancho = pista.width() * (cpu.uso / 100.).clamp(0., 1.);
-                    if ancho > 0. {
-                        p.rect_filled(
-                            egui::Rect::from_min_size(pista.min, egui::vec2(ancho, 7.)),
-                            4.,
+                });
+            });
+            ui.colored_label(
+                color_secundario(),
+                "Lecturas instantáneas · Las alertas se calculan con la CPU total y la RAM.",
+            );
+            ui.add_space(8.);
+            if sistema.nucleos.is_empty() {
+                ui.label("Esperando datos del procesador…");
+                return;
+            }
+            // Mantenemos cada procesador en la misma celda aunque varíen sus cifras.
+            let n = ((ui.available_width() + 10.) / 185.).floor().clamp(1., 4.) as usize;
+            ui.spacing_mut().item_spacing = egui::vec2(10., 10.);
+            for (fila, grupo) in sistema.nucleos.chunks(n).enumerate() {
+                ui.columns(n, |columnas| {
+                    for (i, cpu) in grupo.iter().enumerate() {
+                        let ui = &mut columnas[i];
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 77.),
+                            egui::Sense::hover(),
+                        );
+                        if !ui.is_rect_visible(r) {
+                            continue;
+                        }
+                        let p = ui.painter();
+                        p.rect_filled(r, 11., color_superficie_suave());
+                        let inicio = r.min + egui::vec2(12., 18.);
+                        p.text(
+                            inicio,
+                            egui::Align2::LEFT_CENTER,
+                            format!("CPU {:02}", fila * n + i + 1),
+                            egui::FontId::proportional(15.),
+                            color_texto(),
+                        );
+                        p.text(
+                            r.right_top() + egui::vec2(-12., 18.),
+                            egui::Align2::RIGHT_CENTER,
+                            format!("{:.1}%", cpu.uso),
+                            egui::FontId::proportional(15.),
                             color_acento(),
                         );
+                        let pista = egui::Rect::from_min_size(
+                            inicio + egui::vec2(0., 16.),
+                            egui::vec2(r.width() - 24., 7.),
+                        );
+                        p.rect_filled(pista, 4., color_pista());
+                        let ancho = pista.width() * (cpu.uso / 100.).clamp(0., 1.);
+                        if ancho > 0. {
+                            p.rect_filled(
+                                egui::Rect::from_min_size(pista.min, egui::vec2(ancho, 7.)),
+                                4.,
+                                color_acento(),
+                            );
+                        }
+                        let frecuencia = if cpu.frecuencia > 0 {
+                            format!("{} MHz", cpu.frecuencia)
+                        } else {
+                            "Sin frecuencia".into()
+                        };
+                        p.text(
+                            inicio + egui::vec2(0., 40.),
+                            egui::Align2::LEFT_CENTER,
+                            frecuencia,
+                            egui::FontId::proportional(13.),
+                            color_secundario(),
+                        );
                     }
-                    let frecuencia = if cpu.frecuencia > 0 {
-                        format!("{} MHz", cpu.frecuencia)
-                    } else {
-                        "Sin frecuencia".into()
-                    };
-                    p.text(
-                        inicio + egui::vec2(0., 40.),
-                        egui::Align2::LEFT_CENTER,
-                        frecuencia,
-                        egui::FontId::proportional(13.),
-                        color_secundario(),
-                    );
-                }
-            });
-        }
-    });
-    ui.add_space(ESPACIADO_SECCION);
-    ui.label(
-        egui::RichText::new("Volúmenes de almacenamiento")
-            .size(19.0)
-            .strong(),
-    );
-    ui.add_space(9.0);
-
-    if discos.list().is_empty() {
-        tarjeta(ui, |ui| {
-            ui.label("Windows no informó volúmenes de almacenamiento.");
+                });
+            }
         });
-    } else {
-        for disco in discos.list() {
+        ui.add_space(ESPACIADO_SECCION);
+    }
+    if seccion == 2 {
+        ui.label(
+            egui::RichText::new("Volúmenes de almacenamiento")
+                .size(19.0)
+                .strong(),
+        );
+        ui.add_space(9.0);
+
+        if discos.list().is_empty() {
             tarjeta(ui, |ui| {
-                ui.strong(format!(
-                    "{}  {} · {}",
-                    disco.mount_point().display(),
-                    disco.name().to_string_lossy(),
-                    disco.file_system().to_string_lossy()
-                ));
-                let total = disco.total_space();
-                if total == 0 {
-                    ui.label("Capacidad no disponible");
-                    return;
-                }
-                let libre = disco.available_space();
-                let uso = total.saturating_sub(libre) as f32 / total as f32;
-                ui.label(format!(
-                    "{:.1}% utilizado · {} libres de {}",
-                    uso * 100.,
-                    formatear_bytes(libre),
-                    formatear_bytes(total)
-                ));
-                super::componentes::barra_progreso(
+                ui.label("Windows no informó volúmenes de almacenamiento.");
+            });
+        } else {
+            for disco in discos.list() {
+                tarjeta(ui, |ui| {
+                    ui.strong(format!(
+                        "{}  {} · {}",
+                        disco.mount_point().display(),
+                        disco.name().to_string_lossy(),
+                        disco.file_system().to_string_lossy()
+                    ));
+                    let total = disco.total_space();
+                    if total == 0 {
+                        ui.label("Capacidad no disponible");
+                        return;
+                    }
+                    let libre = disco.available_space();
+                    let uso = total.saturating_sub(libre) as f32 / total as f32;
+                    ui.label(format!(
+                        "{:.1}% utilizado · {} libres de {}",
+                        uso * 100.,
+                        formatear_bytes(libre),
+                        formatear_bytes(total)
+                    ));
+                    super::componentes::barra_progreso(
+                        ui,
+                        uso,
+                        if uso >= 0.9 {
+                            super::componentes::color_nombre_estado("Atención")
+                        } else {
+                            super::estilos::color_memoria()
+                        },
+                    );
+                });
+                ui.add_space(8.);
+            }
+        }
+        ui.add_space(ESPACIADO_SECCION);
+        ui.add_space(ESPACIADO_SECCION);
+        ui.label(egui::RichText::new("Discos físicos").size(19.0).strong());
+        ui.add_space(9.0);
+        if discos_fisicos.is_empty() {
+            tarjeta(ui, |ui| {
+                estado_vacio(
                     ui,
-                    uso,
-                    if uso >= 0.9 {
-                        super::componentes::color_nombre_estado("Atención")
-                    } else {
-                        super::estilos::color_memoria()
-                    },
+                    "No disponible: Windows no expuso detalles de discos físicos.",
                 );
             });
-            ui.add_space(8.);
+        } else {
+            for disco in discos_fisicos {
+                tarjeta(ui, |ui| {
+                    ui.strong(disco.nombre());
+                    let mut detalles =
+                        vec![format!("Interfaz {}", disco.interfaz), disco.tipo.clone()];
+                    detalles.push(match disco.bytes {
+                        Some(bytes) => formatear_bytes(bytes),
+                        None => "Capacidad no disponible".into(),
+                    });
+                    ui.label(detalles.join(" · "));
+                    ui.horizontal_wrapped(|ui| {
+                        match disco.temperatura_c {
+                            Some(t) => {
+                                ui.colored_label(
+                                    super::estilos::color_memoria(),
+                                    format!("Temperatura {t:.1} °C"),
+                                );
+                            }
+                            None => {
+                                ui.label("Temperatura no disponible");
+                            }
+                        }
+                        ui.label("·");
+                        ui.label(format!(
+                            "Salud: {}",
+                            disco.salud.as_deref().unwrap_or("No disponible")
+                        ));
+                    });
+                });
+                ui.add_space(8.);
+            }
         }
+        ui.add_space(ESPACIADO_SECCION);
     }
-    ui.add_space(ESPACIADO_SECCION);
+    if seccion != 3 {
+        return;
+    }
     if let Some(bateria) = centro.bateria.as_ref() {
         ui.add_space(ESPACIADO_SECCION);
         tarjeta(ui, |ui| {
@@ -1251,49 +1132,6 @@ fn mostrar_hardware(
             ui.weak("Datos nativos de Windows · refresco cada 5 s solo en equipos portátiles.");
         });
     }
-    ui.add_space(ESPACIADO_SECCION);
-    ui.label(egui::RichText::new("Discos físicos").size(19.0).strong());
-    ui.add_space(9.0);
-    if discos_fisicos.is_empty() {
-        tarjeta(ui, |ui| {
-            estado_vacio(
-                ui,
-                "No disponible: Windows no expuso detalles de discos físicos.",
-            );
-        });
-    } else {
-        for disco in discos_fisicos {
-            tarjeta(ui, |ui| {
-                ui.strong(disco.nombre());
-                let mut detalles = vec![format!("Interfaz {}", disco.interfaz), disco.tipo.clone()];
-                detalles.push(match disco.bytes {
-                    Some(bytes) => formatear_bytes(bytes),
-                    None => "Capacidad no disponible".into(),
-                });
-                ui.label(detalles.join(" · "));
-                ui.horizontal_wrapped(|ui| {
-                    match disco.temperatura_c {
-                        Some(t) => {
-                            ui.colored_label(
-                                super::estilos::color_memoria(),
-                                format!("Temperatura {t:.1} °C"),
-                            );
-                        }
-                        None => {
-                            ui.label("Temperatura no disponible");
-                        }
-                    }
-                    ui.label("·");
-                    ui.label(format!(
-                        "Salud: {}",
-                        disco.salud.as_deref().unwrap_or("No disponible")
-                    ));
-                });
-            });
-            ui.add_space(8.);
-        }
-    }
-    ui.add_space(ESPACIADO_SECCION);
     ui.label(titular("Sensores y estado", 17.));
     ui.add_space(4.);
     tarjeta(ui, |ui| {
@@ -1366,7 +1204,10 @@ fn mostrar_pantalla_procesos(
     ui.columns(3, |cols| {
         let n = sistema.nucleos.len().max(1) as f32;
         let procesos = &sistema.procesos;
-        let a = procesos.values().max_by(|a, b| a.cpu.total_cmp(&b.cpu));
+        let a = procesos
+            .values()
+            .filter(|p| p.pid.as_u32() > 4)
+            .max_by(|a, b| a.cpu.total_cmp(&b.cpu));
         let b = procesos.values().max_by_key(|p| p.bytes);
         for (col, p, etiqueta, color) in [
             (0, a, "MAYOR USO DE CPU", super::estilos::color_acento()),
@@ -1395,10 +1236,13 @@ fn mostrar_pantalla_procesos(
         );
     });
     ui.add_space(10.);
-    detalle_plegable(
+    pestanas(
         ui,
-        "Aplicaciones agrupadas · CPU, memoria y E/S",
-        "por_ejecutable",
+        &mut centro.seccion_procesos,
+        &["Procesos individuales", "Por aplicación"],
+    );
+    if centro.seccion_procesos == 1 {
+        ui.push_id("agrupados",
         |ui| {
             use std::collections::BTreeMap;
             let mut grupos = BTreeMap::new();
@@ -1415,12 +1259,12 @@ fn mostrar_pantalla_procesos(
             ui.weak("Por nombre de ejecutable · E/S del último intervalo, incluida la que no corresponde a disco. La primera lectura puede ser acumulada.");
             egui::ScrollArea::vertical()
                 .id_salt("grupos")
-                .max_height(260.)
+                .max_height(430.)
                 .show(ui, |ui| {
                     for (nombre, (n, cpu, ram, lectura, escritura)) in grupos {
                         ui.horizontal_wrapped(|ui| {
                             if ui.button(format!("{nombre}  ×{n}")).clicked() {
-                                *filtro = nombre;
+                                *filtro = nombre; centro.seccion_procesos=0;
                                 centro.pagina = 0;
                                 centro.solo_red = false;
                             }
@@ -1436,7 +1280,9 @@ fn mostrar_pantalla_procesos(
                 });
         },
     );
-    ui.add_space(10.);
+        ui.add_space(10.);
+        return;
+    }
     let tabla = &mut centro.tabla;
     if tabla.muestra != Some(sistema.instante) {
         tabla.tcp.clear();
@@ -2331,152 +2177,164 @@ fn diagnostico(
         None,
     );
     ui.add_space(12.);
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(titular("Apariencia", 17.));
-            for (claro, nombre) in [(false, "Oscuro"), (true, "Claro")] {
-                ui.selectable_value(&mut c.claro, claro, nombre);
-            }
-            ui.add_space(12.);
-            ui.checkbox(&mut c.reducir_movimiento, "Reducir movimiento")
-                .on_hover_text("Reduce animaciones y transiciones de la interfaz");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for color in [
-                    super::estilos::color_acento(),
-                    super::estilos::color_memoria(),
-                    super::estilos::color_secundario(),
-                    super::estilos::color_texto(),
-                ] {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(15., 15.), egui::Sense::hover());
-                    ui.painter().circle_filled(r.center(), 7., color);
+    pestanas(
+        ui,
+        &mut c.seccion_preferencias,
+        &["General", "Equipo y batería", "Actividad", "Seguridad"],
+    );
+    let seccion = c.seccion_preferencias;
+    if seccion == 0 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(titular("Apariencia", 17.));
+                for (claro, nombre) in [(false, "Oscuro"), (true, "Claro")] {
+                    ui.selectable_value(&mut c.claro, claro, nombre);
                 }
+                ui.add_space(12.);
+                ui.checkbox(&mut c.reducir_movimiento, "Reducir movimiento")
+                    .on_hover_text("Reduce animaciones y transiciones de la interfaz");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    for color in [
+                        super::estilos::color_acento(),
+                        super::estilos::color_memoria(),
+                        super::estilos::color_secundario(),
+                        super::estilos::color_texto(),
+                    ] {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(15., 15.), egui::Sense::hover());
+                        ui.painter().circle_filled(r.center(), 7., color);
+                    }
+                });
             });
         });
-    });
-    ui.add_space(10.);
-    tarjeta(ui, |ui| {
-        ui.label(titular("Perfil de uso", 17.));
-        ui.horizontal_wrapped(|ui| {
-            for perfil in crate::sistema::perfiles::Perfil::TODOS {
-                ui.selectable_value(&mut c.perfil, perfil, perfil.nombre());
+        ui.add_space(10.);
+        tarjeta(ui, |ui| {
+            ui.label(titular("Perfil de uso", 17.));
+            ui.horizontal_wrapped(|ui| {
+                for perfil in crate::sistema::perfiles::Perfil::TODOS {
+                    ui.selectable_value(&mut c.perfil, perfil, perfil.nombre());
+                }
+            });
+            ui.label(c.perfil.descripcion());
+            if ui.button("Preparar recomendaciones del perfil").clicked() {
+                c.plan = Some(c.perfil.acciones());
+                c.asistente.empezar();
+                c.mensaje = "Plan actualizado. Abre Optimizar para revisarlo.".into();
             }
         });
-        ui.label(c.perfil.descripcion());
-        if ui.button("Preparar recomendaciones del perfil").clicked() {
-            c.plan = Some(c.perfil.acciones());
-            c.asistente.empezar();
-            c.mensaje = "Plan actualizado. Abre Optimizar para revisarlo.".into();
-        }
-    });
-    ui.add_space(10.);
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(titular("Inicio de PULZEH y evolución de batería", 17.));
-            ui.weak(match c.arranque_ms {
-                Some(ms) => format!("Primer fotograma a los {ms} ms del inicio del proceso"),
-                None => "Tiempo de arranque aún sin medir".into(),
+        ui.add_space(10.);
+    }
+    if seccion == 1 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(titular("Inicio de PULZEH y evolución de batería", 17.));
+                ui.weak(match c.arranque_ms {
+                    Some(ms) => format!("Primer fotograma a los {ms} ms del inicio del proceso"),
+                    None => "Tiempo de arranque aún sin medir".into(),
+                });
             });
-        });
-        if let Some(b) = &c.bateria {
-            ui.label(format!("Estado actual: {}", b.resumen()));
-            if c.historial_bateria.len() >= 2 {
-                let min = c.historial_bateria.iter().map(|v| v.0).min().unwrap_or(0);
-                let max = c.historial_bateria.iter().map(|v| v.0).max().unwrap_or(0);
-                ui.weak(format!(
-                    "{} cambios registrados en esta sesión · mínimo {min}% · máximo {max}%",
-                    c.historial_bateria.len()
-                ));
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width().max(120.), 36.),
-                    egui::Sense::hover(),
-                );
-                let n = c.historial_bateria.len();
-                let ancho = rect.width() / n as f32;
-                for (i, (porcentaje, conectado)) in c.historial_bateria.iter().enumerate() {
-                    let alto = rect.height() * (f32::from(*porcentaje) / 100.).clamp(0.02, 1.);
-                    let barra = egui::Rect::from_min_max(
-                        egui::pos2(rect.left() + i as f32 * ancho, rect.bottom() - alto),
-                        egui::pos2(rect.left() + (i as f32 + 0.85) * ancho, rect.bottom()),
+            if let Some(b) = &c.bateria {
+                ui.label(format!("Estado actual: {}", b.resumen()));
+                if c.historial_bateria.len() >= 2 {
+                    let min = c.historial_bateria.iter().map(|v| v.0).min().unwrap_or(0);
+                    let max = c.historial_bateria.iter().map(|v| v.0).max().unwrap_or(0);
+                    ui.weak(format!(
+                        "{} cambios registrados en esta sesión · mínimo {min}% · máximo {max}%",
+                        c.historial_bateria.len()
+                    ));
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width().max(120.), 36.),
+                        egui::Sense::hover(),
                     );
-                    ui.painter().rect_filled(
-                        barra,
-                        1.,
-                        if *conectado {
-                            super::estilos::color_acento()
-                        } else {
-                            super::estilos::color_memoria()
-                        },
-                    );
+                    let n = c.historial_bateria.len();
+                    let ancho = rect.width() / n as f32;
+                    for (i, (porcentaje, conectado)) in c.historial_bateria.iter().enumerate() {
+                        let alto = rect.height() * (f32::from(*porcentaje) / 100.).clamp(0.02, 1.);
+                        let barra = egui::Rect::from_min_max(
+                            egui::pos2(rect.left() + i as f32 * ancho, rect.bottom() - alto),
+                            egui::pos2(rect.left() + (i as f32 + 0.85) * ancho, rect.bottom()),
+                        );
+                        ui.painter().rect_filled(
+                            barra,
+                            1.,
+                            if *conectado {
+                                super::estilos::color_acento()
+                            } else {
+                                super::estilos::color_memoria()
+                            },
+                        );
+                    }
+                } else {
+                    ui.weak("La serie de batería se llena con el uso; se muestran cambios reales.");
                 }
             } else {
-                ui.weak("La serie de batería se llena con el uso; se muestran cambios reales.");
-            }
-        } else {
-            ui.weak("Equipo de escritorio: no se consulta batería.");
-        }
-    });
-    ui.add_space(12.);
-    ui.columns(2, |cols| {
-        for (col, datos, nombre, color) in [
-            (&cpu, "CPU", super::estilos::color_acento()),
-            (&ram, "RAM", super::estilos::color_memoria()),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (a, b, d))| (i, a, b, d))
-        {
-            let resumen = if datos.is_empty() {
-                "Esperando datos".into()
-            } else {
-                format!(
-                    "Media {:.1}% · Pico {:.1}%",
-                    datos.iter().sum::<f32>() / datos.len() as f32,
-                    datos.iter().copied().fold(0f32, f32::max)
-                )
-            };
-            tarjeta_detalle(
-                &mut cols[col],
-                nombre,
-                &resumen,
-                &format!("Últimas {} muestras", datos.len()),
-                color,
-            );
-        }
-    });
-    ui.add_space(15.);
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_acento());
-            ui.label(titular("Consumo y alertas", 19.));
-            if let Some(p) = sistema
-                .procesos
-                .get(&sysinfo::Pid::from_u32(std::process::id()))
-            {
-                ui.colored_label(
-                    super::estilos::color_memoria(),
-                    format!(
-                        "PULZEH   {} de RAM  ·  {:.1}% CPU",
-                        formatear_bytes(p.bytes),
-                        p.cpu / sistema.nucleos.len().max(1) as f32
-                    ),
-                );
+                ui.weak("Equipo de escritorio: no se consulta batería.");
             }
         });
-        let media = |v: &std::collections::VecDeque<f32>| {
-            v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32
-        };
-        let consejo = if cpu.len() < 3 {
-            "Recopilando muestras para el diagnóstico…"
-        } else if media(ram) >= c.limite as f32 {
-            "Presión de memoria sostenida. Ordena Procesos por RAM y cierra las aplicaciones que ya no uses."
-        } else if media(cpu) >= c.limite as f32 {
-            "CPU elevada. Ordena Procesos por CPU y revisa la prioridad de las tareas secundarias."
-        } else {
-            "CPU y memoria por debajo de tu umbral en el promedio reciente."
-        };
-        ui.label(consejo);
-        ui.separator();
+        ui.add_space(12.);
         ui.columns(2, |cols| {
+            for (col, datos, nombre, color) in [
+                (&cpu, "CPU", super::estilos::color_acento()),
+                (&ram, "RAM", super::estilos::color_memoria()),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (a, b, d))| (i, a, b, d))
+            {
+                let resumen = if datos.is_empty() {
+                    "Esperando datos".into()
+                } else {
+                    format!(
+                        "Media {:.1}% · Pico {:.1}%",
+                        datos.iter().sum::<f32>() / datos.len() as f32,
+                        datos.iter().copied().fold(0f32, f32::max)
+                    )
+                };
+                tarjeta_detalle(
+                    &mut cols[col],
+                    nombre,
+                    &resumen,
+                    &format!("Últimas {} muestras", datos.len()),
+                    color,
+                );
+            }
+        });
+        ui.add_space(15.);
+    }
+    if seccion == 0 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                mostrar_icono(ui, Icono::Procesos, 23., super::estilos::color_acento());
+                ui.label(titular("Consumo y alertas", 19.));
+                if let Some(p) = sistema
+                    .procesos
+                    .get(&sysinfo::Pid::from_u32(std::process::id()))
+                {
+                    ui.colored_label(
+                        super::estilos::color_memoria(),
+                        format!(
+                            "PULZEH   {} de RAM  ·  {:.1}% CPU",
+                            formatear_bytes(p.bytes),
+                            p.cpu / sistema.nucleos.len().max(1) as f32
+                        ),
+                    );
+                }
+            });
+            let media = |v: &std::collections::VecDeque<f32>| {
+                v.iter().rev().take(10).sum::<f32>() / v.len().clamp(1, 10) as f32
+            };
+            let consejo = if cpu.len() < 3 {
+                "Recopilando muestras para el diagnóstico…"
+            } else if media(ram) >= c.limite as f32 {
+                "Presión de memoria sostenida. Ordena Procesos por RAM y cierra las aplicaciones que ya no uses."
+            } else if media(cpu) >= c.limite as f32 {
+                "CPU elevada. Ordena Procesos por CPU y revisa la prioridad de las tareas secundarias."
+            } else {
+                "CPU y memoria por debajo de tu umbral en el promedio reciente."
+            };
+            ui.label(consejo);
+            ui.separator();
+            ui.columns(2, |cols| {
             for (i, col) in cols.iter_mut().enumerate() {
                 egui::Frame::new()
                     .fill(super::estilos::color_barra_lateral())
@@ -2499,139 +2357,147 @@ fn diagnostico(
                     });
             }
         });
-        ui.add_space(5.);
-        ui.horizontal_wrapped(|ui| {
-            if inicio::accion_color(ui, "Guardar preferencias", super::estilos::color_acento()) {
-                c.guardar();
-            }
-            ui.label(&c.mensaje);
-        });
-        ui.separator();
-        if let Some(p) = sistema.procesos.values().max_by_key(|p| p.bytes) {
-            ui.label(format!(
-                "Mayor uso de RAM · {} · {}",
-                p.nombre.to_string_lossy(),
-                formatear_bytes(p.bytes)
-            ));
-        }
-        if let Some(p) = sistema
-            .procesos
-            .values()
-            .max_by(|a, b| a.cpu.total_cmp(&b.cpu))
-        {
-            ui.label(format!(
-                "Mayor uso de CPU · {} · {:.1}%",
-                p.nombre.to_string_lossy(),
-                p.cpu / sistema.nucleos.len().max(1) as f32
-            ));
-        }
-    });
-    ui.add_space(15.);
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(titular("Historial de la sesión", 19.));
-            if ui.button("Copiar informe").clicked() {
-                use std::fmt::Write;
-                let mut informe =
-                    String::from("Muestra;CPU (%);RAM (%);Descarga (B/s);Subida (B/s)\n");
-                for (i, ((a, b), (d, u))) in cpu.iter().zip(ram).zip(&c.red).enumerate() {
-                    let _ = writeln!(informe, "{};{a:.1};{b:.1};{d:.0};{u:.0}", i + 1);
-                }
-                ui.ctx().copy_text(informe);
-                c.mensaje = "Informe copiado al portapapeles".into();
-            }
-        });
-        if c.avisos.is_empty() {
-            estado_vacio(ui, "Sin cambios de alerta registrados.");
-        } else {
-            if ui.button("Vaciar historial de alertas").clicked() {
-                c.avisos.clear();
-            }
-            for aviso in &c.avisos {
-                ui.label(aviso);
-            }
-        }
-    });
-    ui.add_space(15.);
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(titular("Seguridad del equipo (solo lectura)", 19.));
-            ui.weak("PULZEH no desactiva Defender, firewall, UAC ni servicios");
-        });
-        ui.add_enabled_ui(c.asistente.tareas.seguridad_rx.is_none(), |ui| {
-            if ui.button("Consultar protecciones").clicked() {
-                c.asistente.tareas.cargar_seguridad();
-            }
-        });
-        if c.asistente.tareas.seguridad_rx.is_some() {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Leyendo estado de servicios y registro…");
-            });
-        }
-        for estado in &c.asistente.tareas.estados_seguridad {
+            ui.add_space(5.);
             ui.horizontal_wrapped(|ui| {
-                ui.strong(estado.etiqueta);
-                ui.label(&estado.estado);
-                ui.weak(format!("· {}", estado.origen));
+                if inicio::accion_color(ui, "Guardar preferencias", super::estilos::color_acento())
+                {
+                    c.guardar();
+                }
+                ui.label(&c.mensaje);
             });
-        }
-    });
-    ui.add_space(15.);
-    tarjeta(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(titular("Historial de acciones", 19.));
-            if let Some(e) = &c.historial.error {
-                ui.colored_label(
-                    super::estilos::color_coral(),
-                    format!("No se guardó el historial. {e}"),
-                );
+            ui.separator();
+            if let Some(p) = sistema.procesos.values().max_by_key(|p| p.bytes) {
+                ui.label(format!(
+                    "Mayor uso de RAM · {} · {}",
+                    p.nombre.to_string_lossy(),
+                    formatear_bytes(p.bytes)
+                ));
             }
-            ui.weak("Se guarda en %LOCALAPPDATA%\\Pulzeh-historial.tsv · máximo 100 entradas");
+            if let Some(p) = sistema
+                .procesos
+                .values()
+                .max_by(|a, b| a.cpu.total_cmp(&b.cpu))
+            {
+                ui.label(format!(
+                    "Mayor uso de CPU · {} · {:.1}%",
+                    p.nombre.to_string_lossy(),
+                    p.cpu / sistema.nucleos.len().max(1) as f32
+                ));
+            }
         });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Exportar CSV").clicked() {
-                c.mensaje = match c.historial.exportar(false) {
-                    Ok(ruta) => format!("Historial CSV exportado en {}", ruta.display()),
-                    Err(e) => format!("No se pudo exportar: {e}"),
-                };
-            }
-            if ui.button("Exportar JSON").clicked() {
-                c.mensaje = match c.historial.exportar(true) {
-                    Ok(ruta) => format!("Historial JSON exportado en {}", ruta.display()),
-                    Err(e) => format!("No se pudo exportar: {e}"),
-                };
-            }
-            if ui.button("Vaciar historial").clicked() {
-                c.historial.limpiar();
-                c.mensaje = "Historial vaciado".into();
-            }
-            ui.label(&c.mensaje);
-        });
-        if c.historial.entradas.is_empty() {
-            estado_vacio(ui, "Sin acciones registradas en esta instalación.");
-        } else {
-            egui::ScrollArea::vertical()
-                .id_salt("historial_acciones")
-                .max_height(240.)
-                .show(ui, |ui| {
-                    for e in &c.historial.entradas {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.strong(&e.accion);
-                            ui.weak(&e.fecha_utc);
-                            if e.reversible {
-                                ui.colored_label(super::estilos::color_memoria(), "Reversible");
-                            }
-                            ui.label(&e.resultado);
-                        });
-                        if !e.antes.is_empty() || !e.despues.is_empty() {
-                            ui.weak(format!("Antes: {} · Después: {}", e.antes, e.despues));
-                        }
-                        ui.add_space(3.);
+        ui.add_space(15.);
+    }
+    if seccion == 2 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(titular("Historial de la sesión", 19.));
+                if ui.button("Copiar informe").clicked() {
+                    use std::fmt::Write;
+                    let mut informe =
+                        String::from("Muestra;CPU (%);RAM (%);Descarga (B/s);Subida (B/s)\n");
+                    for (i, ((a, b), (d, u))) in cpu.iter().zip(ram).zip(&c.red).enumerate() {
+                        let _ = writeln!(informe, "{};{a:.1};{b:.1};{d:.0};{u:.0}", i + 1);
                     }
+                    ui.ctx().copy_text(informe);
+                    c.mensaje = "Informe copiado al portapapeles".into();
+                }
+            });
+            if c.avisos.is_empty() {
+                estado_vacio(ui, "Sin cambios de alerta registrados.");
+            } else {
+                if ui.button("Vaciar historial de alertas").clicked() {
+                    c.avisos.clear();
+                }
+                for aviso in &c.avisos {
+                    ui.label(aviso);
+                }
+            }
+        });
+        ui.add_space(15.);
+    }
+    if seccion == 3 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(titular("Seguridad del equipo (solo lectura)", 19.));
+                ui.weak("PULZEH no desactiva Defender, firewall, UAC ni servicios");
+            });
+            ui.add_enabled_ui(c.asistente.tareas.seguridad_rx.is_none(), |ui| {
+                if ui.button("Consultar protecciones").clicked() {
+                    c.asistente.tareas.cargar_seguridad();
+                }
+            });
+            if c.asistente.tareas.seguridad_rx.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Leyendo estado de servicios y registro…");
                 });
-        }
-    });
+            }
+            for estado in &c.asistente.tareas.estados_seguridad {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(estado.etiqueta);
+                    ui.label(&estado.estado);
+                    ui.weak(format!("· {}", estado.origen));
+                });
+            }
+        });
+        ui.add_space(15.);
+    }
+    if seccion == 2 {
+        tarjeta(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(titular("Historial de acciones", 19.));
+                if let Some(e) = &c.historial.error {
+                    ui.colored_label(
+                        super::estilos::color_coral(),
+                        format!("No se guardó el historial. {e}"),
+                    );
+                }
+                ui.weak("Se guarda en %LOCALAPPDATA%\\Pulzeh-historial.tsv · máximo 100 entradas");
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Exportar CSV").clicked() {
+                    c.mensaje = match c.historial.exportar(false) {
+                        Ok(ruta) => format!("Historial CSV exportado en {}", ruta.display()),
+                        Err(e) => format!("No se pudo exportar: {e}"),
+                    };
+                }
+                if ui.button("Exportar JSON").clicked() {
+                    c.mensaje = match c.historial.exportar(true) {
+                        Ok(ruta) => format!("Historial JSON exportado en {}", ruta.display()),
+                        Err(e) => format!("No se pudo exportar: {e}"),
+                    };
+                }
+                if ui.button("Vaciar historial").clicked() {
+                    c.historial.limpiar();
+                    c.mensaje = "Historial vaciado".into();
+                }
+                ui.label(&c.mensaje);
+            });
+            if c.historial.entradas.is_empty() {
+                estado_vacio(ui, "Sin acciones registradas en esta instalación.");
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("historial_acciones")
+                    .max_height(240.)
+                    .show(ui, |ui| {
+                        for e in &c.historial.entradas {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.strong(&e.accion);
+                                ui.weak(&e.fecha_utc);
+                                if e.reversible {
+                                    ui.colored_label(super::estilos::color_memoria(), "Reversible");
+                                }
+                                ui.label(&e.resultado);
+                            });
+                            if !e.antes.is_empty() || !e.despues.is_empty() {
+                                ui.weak(format!("Antes: {} · Después: {}", e.antes, e.despues));
+                            }
+                            ui.add_space(3.);
+                        }
+                    });
+            }
+        });
+    }
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ pub struct Nucleo {
 }
 
 pub struct Lectura {
+    pub minimizadas: std::collections::HashSet<u32>,
     pub instante: Instant,
     pub procesos: HashMap<Pid, Proceso>,
     pub nucleos: Vec<Nucleo>,
@@ -34,6 +35,7 @@ impl Lectura {
     pub fn tomar(s: &System, procesos: &System) -> Self {
         let (usada, total, porcentaje) = memoria::leer(s);
         Self {
+            minimizadas: Default::default(),
             instante: Instant::now(),
             procesos: procesos
                 .processes()
@@ -77,6 +79,7 @@ impl Lectura {
 }
 
 pub struct Pedido {
+    pub optimizar: bool,
     pub hardware: bool,
     pub disco: bool,
     pub procesos: bool,
@@ -147,7 +150,13 @@ impl Monitor {
                 }
                 if enviar
                     .send(Muestra {
-                        datos: Lectura::tomar(&sistema, &procesos),
+                        datos: {
+                            let mut datos = Lectura::tomar(&sistema, &procesos);
+                            if pedido.optimizar {
+                                datos.minimizadas = super::mantenimiento::minimizadas();
+                            }
+                            datos
+                        },
                         red,
                         hora,
                         discos,

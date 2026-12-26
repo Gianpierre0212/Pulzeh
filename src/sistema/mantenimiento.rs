@@ -244,10 +244,6 @@ pub struct ResultadoLimpieza {
 }
 
 impl ResultadoLimpieza {
-    pub fn exitoso(&self) -> bool {
-        self.eliminados > 0
-    }
-
     /// Distingue los bytes de archivos procesados de la variación real de espacio libre.
     pub fn mensaje(&self) -> String {
         let delta = self
@@ -330,9 +326,60 @@ impl ResultadoImpulso {
     }
 }
 
-/// Revalida cada PID, instante de creación, sesión, ruta y criticidad antes de
-/// recortar. La lectura posterior es una muestra puntual, no una mejora persistente.
+/// Un proceso con alguna ventana abierta no debe entrar en el recorte automático.
+#[derive(Default)]
+struct Ventanas {
+    reducidas: std::collections::HashSet<u32>,
+    abiertas: std::collections::HashSet<u32>,
+}
+impl Ventanas {
+    fn candidatas(mut self) -> std::collections::HashSet<u32> {
+        self.reducidas
+            .retain(|id| *id > 4 && *id != std::process::id() && !self.abiertas.contains(id));
+        self.reducidas
+    }
+}
+pub(super) fn minimizadas() -> std::collections::HashSet<u32> {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::*,
+    };
+    unsafe extern "system" fn registrar(h: HWND, dato: LPARAM) -> i32 {
+        // EnumWindows llama de forma síncrona mientras el registro sigue vivo.
+        unsafe {
+            let v = &mut *(dato as *mut Ventanas);
+            if IsWindowVisible(h) != 0 {
+                let mut pid = 0;
+                GetWindowThreadProcessId(h, &mut pid);
+                if IsIconic(h) == 0 || h == GetForegroundWindow() {
+                    v.abiertas.insert(pid);
+                } else if GetWindow(h, GW_OWNER).is_null() && GetWindowTextLengthW(h) > 0 {
+                    v.reducidas.insert(pid);
+                }
+            }
+        }
+        1
+    }
+    let mut v = Ventanas::default();
+    // No actuar con una enumeración incompleta.
+    if unsafe { EnumWindows(Some(registrar), &mut v as *mut _ as LPARAM) } == 0 {
+        return Default::default();
+    }
+    v.candidatas()
+}
+#[test]
+fn solo_aplicaciones_totalmente_minimizadas() {
+    let v = Ventanas {
+        reducidas: [0, 4, std::process::id(), 999999, 999997].into(),
+        abiertas: [999999].into(),
+    };
+    assert_eq!(v.candidatas(), [999997].into());
+}
+
 pub fn impulsar_objetivos(objetivos: &[(u32, u64)]) -> ResultadoImpulso {
+    aplicar_recorte(objetivos, false)
+}
+fn aplicar_recorte(objetivos: &[(u32, u64)], automatico: bool) -> ResultadoImpulso {
     let mut equipo = sysinfo::System::new();
     equipo.refresh_memory();
     let inicial = equipo.available_memory();
@@ -340,6 +387,9 @@ pub fn impulsar_objetivos(objetivos: &[(u32, u64)]) -> ResultadoImpulso {
     let mut cambio = 0_i128;
     let mut sin_lectura = 0;
     for &(pid, inicio) in objetivos {
+        if automatico && !minimizadas().contains(&pid) {
+            continue;
+        }
         if let Some((antes, despues)) = recortar(pid, inicio) {
             aplicados += 1;
             if let Some(valor) = despues {
@@ -403,7 +453,7 @@ pub struct Tareas {
     pub pagina: usize,
     pub categoria: usize,
     pub buscar: String,
-    pub confirmar: bool,
+
     pub borrando: Option<Receiver<String>>,
     pub informe: String,
     pub red: Option<Receiver<String>>,
@@ -442,6 +492,41 @@ fn recibir<T: Default>(canal: &mut Option<Receiver<T>>) -> Option<T> {
 }
 
 impl Tareas {
+    pub fn automatico(&mut self) {
+        if self.impulso.is_some() {
+            return;
+        }
+        self.resultado_impulso.clear();
+        self.inicio_impulso = Some(Instant::now());
+        self.impulso = Some(ejecutar(|| {
+            let pids: Vec<_> = minimizadas()
+                .into_iter()
+                .map(sysinfo::Pid::from_u32)
+                .collect();
+            let mut sistema = sysinfo::System::new();
+            if !pids.is_empty() {
+                sistema.refresh_processes(sysinfo::ProcessesToUpdate::Some(&pids), true);
+            }
+            let mut lista: Vec<_> = sistema
+                .processes()
+                .iter()
+                .filter(|(pid, p)| {
+                    p.memory() >= 32_000_000 && p.start_time() > 0 && misma_sesion(pid.as_u32())
+                })
+                .map(|(pid, p)| (p.memory(), pid.as_u32(), p.start_time()))
+                .collect();
+            lista.sort_unstable_by(|a, b| b.cmp(a));
+            let objetivos: Vec<_> = lista
+                .into_iter()
+                .take(4)
+                .map(|(_, pid, inicio)| (pid, inicio))
+                .collect();
+            if objetivos.is_empty() {
+                return "Sin aplicaciones minimizadas de al menos 32 MB disponibles. No se hicieron cambios.".into();
+            }
+            aplicar_recorte(&objetivos, true).mensaje()
+        }));
+    }
     pub fn impulsar(&mut self) {
         if self.impulso.is_some() || self.seleccion.is_empty() {
             return;
@@ -455,7 +540,7 @@ impl Tareas {
         if self.borrando.is_some() {
             return;
         }
-        self.confirmar = false;
+        self.informe.clear();
         self.inicio_limpieza = Some(Instant::now());
         self.progreso = Default::default();
         self.detener = Default::default();
@@ -571,6 +656,7 @@ impl Tareas {
         if self.red.is_some() {
             return;
         }
+        self.diagnostico.clear();
         self.inicio_red = Some(Instant::now());
         self.red = Some(ejecutar(move || {
             if limpiar {

@@ -38,7 +38,7 @@ pub struct Centro {
     pub claro: bool,
     pub reducir_movimiento: bool,
     pub red_local: crate::sistema::conectividad::Local,
-    pub plan: Option<[bool; 7]>,
+
     pub perfil: crate::sistema::perfiles::Perfil,
     pub historial: crate::sistema::historial::Historial,
     pub arranque_ms: Option<u64>,
@@ -46,14 +46,11 @@ pub struct Centro {
     /// Recurso seleccionado en el gráfico histórico de Inicio (CPU, RAM, GPU o red).
     pub recurso_grafico: usize,
     pub instantes: std::collections::VecDeque<std::time::Instant>,
-    pub eligiendo_para_plan: bool,
-    pub confirmar_dns: bool,
+    pub mostrar_limpieza: bool,
     pub seccion_hardware: usize,
     pub seccion_preferencias: usize,
     pub seccion_internet: usize,
     pub seccion_procesos: usize,
-    /// Flujo de revisión, selección, confirmación y resultados de Optimizar.
-    pub optimizacion: crate::sistema::plan::PlanMantenimiento,
 }
 
 impl Centro {
@@ -80,12 +77,6 @@ impl Centro {
                     .unwrap_or(0),
             );
         }
-        if let Some(bits) = std::fs::read_to_string(Self::ruta())
-            .ok()
-            .and_then(|t| t.split_whitespace().nth(5)?.parse::<u8>().ok())
-        {
-            datos.plan = Some(std::array::from_fn(|n| bits & (1 << n) != 0));
-        }
         datos.historial = crate::sistema::historial::Historial::cargar();
         datos
     }
@@ -99,17 +90,12 @@ impl Centro {
         self.mensaje = match std::fs::write(
             Self::ruta(),
             format!(
-                "{} {} {} {} {} {}",
+                "{} {} {} {} {}",
                 self.limite,
                 u8::from(self.ahorro),
                 u8::from(self.claro),
                 u8::from(self.reducir_movimiento),
                 self.perfil.indice(),
-                self.plan
-                    .unwrap_or_else(|| self.perfil.acciones())
-                    .iter()
-                    .enumerate()
-                    .fold(0u8, |v, (i, b)| v | (u8::from(*b) << i))
             ),
         ) {
             Ok(()) => "Preferencias guardadas".into(),

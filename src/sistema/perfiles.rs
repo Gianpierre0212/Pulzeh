@@ -30,16 +30,6 @@ impl Perfil {
             .unwrap_or_default()
     }
 
-    // CPU, RAM, red, disco, energía, inicio, sensores. Ningún ajuste se aplica al elegir el perfil.
-    pub fn acciones(self) -> [bool; 7] {
-        match self {
-            Self::Juegos => [true, true, true, false, true, false, true],
-            Self::Trabajo => [true, true, false, true, false, true, false],
-            Self::AhorroBateria => [true, false, false, false, true, true, true],
-            Self::Equilibrado => [true, true, true, true, false, true, false],
-            Self::Personalizado => [false; 7],
-        }
-    }
     pub fn indice(self) -> u8 {
         Self::TODOS
             .iter()
@@ -60,13 +50,13 @@ impl Perfil {
     pub fn descripcion(self) -> &'static str {
         match self {
             Self::Equilibrado => {
-                "Monitorización normal cada segundo (o cada 3 s si activas Ahorro), animaciones activas y recomendaciones generales. No cambia nada en Windows."
+                "Monitorización normal cada segundo (o cada 3 s si activas Ahorro), movimiento según tus preferencias. No cambia nada en Windows."
             }
             Self::Juegos => {
-                "Prioriza red, carga, energía y sensores en Optimizar. Pausa la animación para reservar recursos. No cambia prioridades, servicios ni el plan de energía."
+                "Pausa la animación para reservar recursos. No cambia prioridades, servicios ni el plan de energía."
             }
             Self::Trabajo => {
-                "Prioriza memoria, CPU, espacio e inicio. Evita sugerir ajustes de red o energía durante el trabajo. No modifica otras aplicaciones ni servicios."
+                "Respeta la frecuencia elegida y los ajustes de movimiento. No modifica otras aplicaciones ni servicios."
             }
             Self::AhorroBateria => {
                 "Fuerza el muestreo cada 3 segundos y pausa la animación de Inicio para consumir menos batería. No cambia el plan de energía."

@@ -1,5 +1,76 @@
 # PLAN MAESTRO — PULZEH 2.0
 
+## Interacción vigente
+
+Inicio y Optimizar comparten las acciones de RAM y DNS. Limpieza muestra el inventario y deja la decisión final de borrado al usuario. CPU aplica EcoQoS a la aplicación indicada y permite restaurar el ajuste. El flujo guiado descrito en el historial quedó retirado.
+
+## Encargo anterior (prompt de `72af4b9`): fiabilidad, rediseño y mantenimiento guiado
+
+Esta sección documenta la versión anterior. El resto del documento conserva el historial de las fases 0–23 y la revisión hasta `451abd4` como antecedente verificado.
+
+### Investigación documental (una sola ronda, solo fuentes públicas)
+
+No se copiaron interfaces, textos, recursos ni algoritmos internos. Las notas son observaciones de la documentación pública y decisiones propias de diseño:
+
+| Fuente consultada | Observación | Decisión en PULZEH |
+|---|---|---|
+| [Microsoft PC Manager](https://pcmanager.microsoft.com/en-us) | Presenta un estado general del equipo, limpieza de almacenamiento y gestión de inicio en un mismo lugar. | Inicio resume CPU, memoria, almacenamiento y red; «Revisar equipo» alimenta un flujo común de revisión y Optimizar concentra las acciones compatibles. |
+| [PowerToys (GitHub)](https://github.com/microsoft/PowerToys) | Utilidades independientes con ajustes propios, sin un módulo gigante. | Herramientas conserva accesos a Utilidades de Windows y PULZEH mantiene sus módulos separados y acotados; no se añaden dependencias pesadas ni servicios. |
+| [Process Explorer (Sysinternals)](https://learn.microsoft.com/en-us/sysinternals/downloads/process-explorer) | El detalle de un proceso importa: firma, ruta, handles, memoria y relaciones. | Procesos mantiene tabla estable, búsqueda y ficha bajo demanda con ruta, firma, prioridad, hilos, handles y memoria; la actuación exige revalidar PID y creación. |
+| [App Silhouette](https://learn.microsoft.com/en-us/windows/apps/design/basics/app-silhouette) | La identidad de la aplicación se reconoce por su silueta y una composición coherente. | Barra lateral compacta con el logo original proporcionado, grupos claros, una única selección activa y estado/versión en el pie. |
+| [NavigationView](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview) | Panel de navegación lateral con elemento activo claro y modo compacto. | Navegación lateral con indicador de acento, fondo de selección y modo compacto por altura; se conservan atajos y rutas existentes. |
+
+Distinción aplicada en el análisis: **observación** es lo que muestran las fuentes o las mediciones; **hipótesis** es una explicación aún no comprobada; **conclusión** es lo que respaldan las pruebas o mediciones de este repositorio.
+
+### Tres recorridos de uso analizados
+
+**1. El equipo va lento.** Pasos: Inicio → «Revisar equipo» (cinco muestras separadas de CPU, RAM y espacio libre) → resumen y hasta tres hallazgos ordenados por impacto sin puntuación inventada → Optimizar → «Preparar selección». Evidencia: medias de las cinco muestras, umbral del usuario, espacio libre real y comparación con la revisión anterior; si falta un dato se muestra «No disponible». Cambios: solo se aplican los pasos marcados en la fase 3 tras confirmar; la selección se conserva al volver. Vuelta atrás: cancelar antes de aplicar no cambia nada; «Cancelar tras este paso» detiene los pasos siguientes y conserva los resultados ya obtenidos; el recorte de RAM es temporal y las páginas pueden recargarse. Ventaja verificable: la memoria disponible antes/después y el mensaje real de cada paso permiten comparar sin declarar persistente una caída transitoria. Hipótesis habitual (un proceso concreto causa la lentitud) solo se confirma con la evidencia de Procesos/muestras; no se presenta como diagnóstico automático.
+
+**2. Liberar espacio con consecuencias.** Pasos: Almacenamiento u Optimizar → analizar temporales (12 categorías) → revisar tamaño, ruta, antigüedad y origen → marcar solo lo deseado (el borrado queda desmarcado por defecto) → «Revisar impacto» → confirmar con número de archivos, bytes y aviso de eliminación permanente mediante casilla obligatoria → «Aplicar selección». Evidencia: lista previa, recuento y bytes; el resultado distingue bytes procesados del cambio de espacio libre. Cambios: solo se borran archivos de las categorías admitidas que superen la revalidación (ruta real dentro de la base, tamaño, fecha de escritura, creación, atributos, un solo enlace, apertura exclusiva y ausencia de cambios); nunca documentos, credenciales, cookies, sesiones, descargas ni componentes de Windows. Vuelta atrás: la eliminación permanente no se puede deshacer y la confirmación lo advierte antes; los duplicados se comparan de nuevo conservando el original abierto. Ventaja verificable: el mensaje separa bytes procesados y variación libre, revalida justo antes de borrar y no presenta éxito si no se eliminó nada. Prueba con archivos propios temporales: un archivo modificado (mismo tamaño, otra fecha/contenido) se rechaza.
+
+**3. Una aplicación consume recursos.** Pasos: Procesos (orden estable, búsqueda por nombre/PID, filtro TCP, paginación) → seleccionar fila → ficha con ruta, firma, prioridad, hilos, handles, memoria y tiempo de CPU → decidir. Evidencia: uso normalizado por núcleos, RAM real, conexiones TCP (cobertura explícita; sin inventar bytes UDP), PID junto a instante de creación para no confundir un PID reutilizado. Cambios: reducir prioridad o activar modo eficiencia EcoQoS con estado previo guardado; en Optimizar, «Liberar memoria» recorta solo aplicaciones elegidas en segundo plano que superen la revalidación y nunca PULZEH, sistema ni procesos dudosos. Vuelta atrás: EcoQoS se restaura al desactivar o cerrar; la prioridad reducida se restaura manualmente o al salir; el recorte no promete permanencia. Ventaja verificable: comparación de memoria disponible antes/después tras una lectura posterior; si ningún objetivo supera la revalidación el paso falla de forma visible. Observación: un pico de un núcleo no dispara alerta; las alertas exigen 5 s sostenidos, histéresis de 5 puntos y 30 s de enfriamiento.
+
+### Estado de requisitos y evidencia
+
+| Bloque | Requisito | Estado | Evidencia |
+|---|---|---|---|
+| A. Fiabilidad y consumo | Inventario/GPU/energía compartidos; colas acotadas; sin tareas duplicadas; muestreo y dibujo separados; gráficos/animaciones pausados si no se ven | Cumplido | `muestreo.rs`, `aplicacion.rs`, `trabajos.rs`; recorridos de `RENDIMIENTO.md`; GPU/hardware solo en vistas y con ventana visible |
+| A | Historial temporal real; perfiles 1 s/3 s; rueda no mueve ejes del gráfico; orden estable de procesos | Cumplido | `Historial`, `Perfil`, `Plot::allow_scroll(false)` en el gráfico de Inicio, `orden_estable` y pruebas `estabiliza_altas_bajas_y_pid_reutilizado`, `perfiles_*` |
+| A | Alertas con duración mínima, histéresis y enfriamiento; un pico no repite aviso | Cumplido | `Alerta::actualizar_con_reloj` (5 s / 5 puntos / 30 s); pruebas `alertas_independientes_y_estables`, `alerta_no_repite_aviso_cada_segundo_y_respeta_enfriamiento` |
+| B. Rediseño | Composición única, barra lateral compacta, una sola selección, estado y versión en pie; atajos conservados | Cumplido | `estilos.rs` (paleta, espaciado 4/8/12/16/24, radios 8/12, movimiento 150 ms), `panel_principal.rs`; capturas nuevas en `docs/capturas/` |
+| B | Inicio con diagnóstico breve, acción principal, gráfico con selector CPU/RAM/GPU/Red, resumen y hasta 3 hallazgos por impacto sin puntuación | Cumplido | `panel_principal/inicio.rs::portada`; capturas de Inicio en ambos temas |
+| B | Optimizar como revisión → selección → confirmación → resultado | Cumplido | `panel_principal/optimizacion.rs` + `sistema/plan.rs`; capturas de Revisar y Seleccionar |
+| B | Hardware (inventario/sensores), Internet (conexión/tráfico/diagnóstico), Procesos/Almacenamiento con tablas alineadas, Herramientas/Preferencias/estados/diálogos coherentes | Cumplido | Capturas de las vistas en oscuro y claro; cabeceras de sección en Hardware e Internet |
+| B | Paleta única semántica, contraste ≥ 4,5:1, ámbar/rojo solo avisos, logo transparente e icono, foco visible, movimiento reducido, 0–100 % con etiquetas dentro del gráfico | Cumplido | `estilos.rs` y prueba `contraste_del_texto_en_ambos_temas`; usos decorativos de ámbar/rojo/violeta/rosa retirados; `Plot` con etiqueta interior |
+| C. Flujo | Ejecución ordenada con progreso, cancelación entre pasos, resultados individuales, revalidación, fallo conserva resultados, sin acciones vacías/dobles/éxitos prematuros | Cumplido | `plan.rs` (7 pruebas: plan vacío/duplicado, fallo parcial, cancelación, éxito vacío, revalidación, recepción sin duplicados, restauración) + `optimizacion.rs` (2 pruebas) |
+| C-RAM | Presión sostenida, elegibles en segundo plano, explicación de recarga, verificación de PID/creación/sesión/ruta/criticidad, exclusión de PULZEH/sistema, comparación antes/después, lectura posterior | Cumplido | `mantenimiento.rs::impulsar_objetivos` (revalidación por `recortar`), mensaje antes/después con `espacio_libre_local`/lectura; prueba `impulso_solo_sobre_auxiliar_propio`, `rechaza_el_propio_proceso` |
+| C-Disco | 12 categorías, exactitud, vista previa/ruta/antigüedad/volumen, desmarcado por defecto, confirmación específica, revalidación, rechazo de enlaces/cambiados/en uso, duplicados conservando original, bytes vs espacio libre | Cumplido | `mantenimiento.rs` y `duplicados.rs`; confirmación con casilla en `optimizacion.rs`; pruebas de categorías, archivo modificado, enlaces y comparación |
+| C-Internet | Señal, adaptador, tráfico, latencia al router, DNS y acceso externo; explicación y acción; aviso antes de tráfico externo; vaciado DNS con confirmación y comprobación; cobertura TCP; sin prometer ancho de banda | Cumplido | `conectividad.rs`, `red.rs`, `mantenimiento.rs::vaciar_dns_y_comprobar`; Internet agrupa Diagnóstico / Conexión local y tráfico; textos de aviso antes de pruebas externas |
+| C-Asistente | Dato, periodo, interpretación, siguiente paso y verificación; datos ausentes explícitos; reglas locales sin servicio remoto | Cumplido | `inicio.rs` (evidencia, correlación, ausencia honesta) y pruebas `evidencia_*`, `correlacion_*`, `sin_procesos_lo_indica_honestamente` |
+| Pruebas | fmt/check/clippy/test/audit/build + pruebas nuevas: alertas repetidas, selección estable, métricas ausentes, contadores reiniciados, PID reutilizado, archivos modificados, cancelación, fallos parciales, resultados sin duplicar, restauración y recorrido completo ficticio | Cumplido | Cadena completa ejecutada; 69 superadas + 1 ignorada (`auxiliar_ram`, ejecutada por el subproceso de impulso); detalle en `PRUEBAS.md` |
+| Visual | Ambos temas, tamaño mínimo, 1366×768 y 1920×1080 al 125 %, escala alta, teclado, scroll, diálogos, cambio rápido de vista, movimiento reducido | Parcial | Capturas con `PrintWindow` y `LOCALAPPDATA` temporal; pendiente matriz exhaustiva de escala alta y algunos diálogos (ver pendientes) |
+| Rendimiento | Dos recorridos completos comparables del ejecutable final, métricas y comparación con línea base | Ver sección de medición final | `RENDIMIENTO.md` |
+| Entrega | Commit local en español, `git diff --check`, paquete verificado, documentación actualizada | Cumplido | Commits `8c728a1` y siguientes; `pruebas/empaquetar.ps1` |
+
+### Línea base del encargo (antes de los cambios)
+
+Recorrido completo de `target/release/PULZEH.exe` anterior (`target/medicion/muestras-20261224034126.csv`, 742 muestras, 310 s):
+
+| Fase | CPU media % | P95 % | Máx % | SYS media % | WS MB | Privada MB | Hilos máx | Handles máx |
+|---|---|---|---|---|---|---|---|---|
+| Inicio | 0,914 | 1,641 | 2,373 | 5,286 | 119,93 | 106,53 | 21 | 437 |
+| Hardware | 0,172 | 0,910 | 1,655 | 4,800 | 120,63 | 106,48 | 18 | 433 |
+| Rendimiento | 0,288 | 1,166 | 1,425 | 4,883 | 122,21 | 112,84 | 15 | 566 |
+| Procesos | 0,239 | 1,172 | 1,646 | 4,091 | 122,47 | 113,44 | 13 | 564 |
+| Cambios de vista | 0,318 | 0,973 | 2,348 | 4,251 | 122,96 | 113,83 | 14 | 562 |
+| Minimizada | 0,143 | 0,705 | 1,168 | 4,021 | 123,21 | 113,88 | 15 | 428 |
+
+La referencia histórica de Hardware en `4c6b887` fue 0,188 % de CPU media y 124,14 MB residentes.
+
+### Medición final del encargo
+
+Los recorridos de 8c728a1 están en [primera medición](pruebas/recorrido-8c728a1-1.csv) y [segunda medición](pruebas/recorrido-8c728a1-2.csv), con 743 y 736 muestras. Hardware registró medias de 0,179 % y 0,173 % de CPU y 120,07 y 120,06 MB residentes respectivamente.
+
 ## Revisión de PULZEH 2.0.0 hasta 451abd4
 
 Las marcas antiguas documentan entregas anteriores. Para esta revisión, el estado se basa en el código, las pruebas y la medición de RENDIMIENTO.md.

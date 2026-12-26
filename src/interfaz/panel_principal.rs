@@ -2216,10 +2216,9 @@ fn diagnostico(
                 }
             });
             ui.label(c.perfil.descripcion());
-            if ui.button("Preparar recomendaciones del perfil").clicked() {
-                c.plan = Some(c.perfil.acciones());
+            if ui.button("Medir el equipo").clicked() {
                 c.asistente.empezar();
-                c.mensaje = "Plan actualizado. Abre Optimizar para revisarlo.".into();
+                c.mensaje = "Medición iniciada. Consulta el resumen en Inicio.".into();
             }
         });
         ui.add_space(10.);

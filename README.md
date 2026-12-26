@@ -1,8 +1,10 @@
 # PULZEH 2.0.0
 
-Monitor local de rendimiento, diagnóstico y mantenimiento para Windows 10 y 11 de 64 bits, desarrollado en Rust con `eframe`/`egui`, `egui_plot`, `sysinfo` y APIs nativas de Windows.
+Monitor local de rendimiento, diagnóstico y mantenimiento para Windows 10 y 11 de 64 bits, desarrollado en Rust con `eframe`/`egui`, `sysinfo` y APIs nativas de Windows.
 
 PULZEH muestra solo métricas reales: cuando Windows o el firmware no exponen un dato, aparece «No disponible» en lugar de una estimación. No incluye telemetría, no se eleva a administrador y no instala controladores.
+
+[Inicio](docs/panorama/inicio.png) · [Optimizar](docs/panorama/optimizar.png) · [Modo claro](docs/panorama/claro.png)
 
 ## Novedades principales de 2.0.0
 
@@ -10,7 +12,7 @@ PULZEH muestra solo métricas reales: cuando Windows o el firmware no exponen un
 - **Procesos** permite agrupar por aplicación, ver GPU por PID cuando hay contadores y pedir el cierre normal de una ventana con confirmación.
 - **Concurrencia acotada:** cola fija de tres trabajadores para acciones largas y canales de capacidad uno para el monitor y la GPU.
 - **Nuevas funciones:** inventario de aplicaciones de inicio con gestión reversible de entradas propias, modo eficiencia EcoQoS, caché de miniaturas en la limpieza, resumen de almacenamiento por tipo de archivo, diagnóstico de red ampliado y evidencia medida en el asistente.
-- **Alcance ampliado:** perfiles de uso (Equilibrado, Juegos, Trabajo y desarrollo, Ahorro de batería y Personalizado) que ajustan las recomendaciones, el muestreo y la animación de PULZEH; historial local de acciones con exportación CSV/JSON; mapa de bloques y desglose por carpetas; búsqueda de duplicados exactos por contenido con enlaces duros contabilizados aparte; adaptadores con IP, puerta de enlace, DNS, MTU, MAC y enlace negociado; jitter y pérdida ICMP; prueba de velocidad WinHTTP a `speed.cloudflare.com` solo bajo pulsación; detalle de proceso con firma WinVerifyTrust, prioridad, hilos, handles, memoria privada/trabajo y tiempo de CPU; tiempo real de arranque y evolución de batería en la sesión; diagnóstico de seguridad de solo lectura (Defender, firewall y UAC) y más palabras clave en el asistente.
+- **Alcance ampliado:** perfiles de uso (Equilibrado, Juegos, Trabajo y desarrollo, Ahorro de batería y Personalizado) que ajustan el muestreo y la animación de PULZEH; historial local de acciones con exportación CSV/JSON; mapa de bloques y desglose por carpetas; búsqueda de duplicados exactos por contenido con enlaces duros contabilizados aparte; adaptadores con IP, puerta de enlace, DNS, MTU, MAC y enlace negociado; jitter y pérdida ICMP; prueba de velocidad WinHTTP a `speed.cloudflare.com` solo bajo pulsación; detalle de proceso con firma WinVerifyTrust, prioridad, hilos, handles, memoria privada/trabajo y tiempo de CPU; tiempo real de arranque y evolución de batería en la sesión; diagnóstico de seguridad de solo lectura (Defender, firewall y UAC) y más palabras clave en el asistente.
 - **Interfaz accesible:** navegación agrupada y compacta, atajos `Alt+1`…`Alt+9`, foco visible, activación por teclado, estados vacíos unificados y temas claro y oscuro.
 - **Auditoría:** Cargo audit informó de diez avisos y ninguna vulnerabilidad conocida. Consulta SEGURIDAD.md.
 
@@ -49,24 +51,24 @@ cargo build --release --locked
 
 | Vista | Atajo | Qué ofrece |
 |---|---|---|
-| **Inicio** | `Alt+1` | Portada animada, revisión de cinco muestras de CPU/RAM/espacio, tarjetas en vivo, herramientas y asistente local con evidencia medida. |
+| **Inicio** | `Alt+1` | Panorama del sistema, revisión opcional de cinco muestras de CPU/RAM/espacio, tarjetas en vivo, herramientas y asistente local con evidencia medida. |
 | **Rendimiento** | `Alt+2` | CPU y RAM con estado, últimas 60 muestras y gráficas, tráfico de red y detalle de adaptadores. |
 | **Hardware** | `Alt+3` | Procesador y núcleos lógicos, RAM, sistema operativo, gráficos del registro, volúmenes, discos físicos, sensores y batería en portátiles. |
 | **Procesos** | `Alt+4` | Búsqueda por nombre o PID, filtro TCP, orden por columnas, orden estable, detalle con ruta, firma digital, prioridad, hilos, handles, memoria y CPU bajo demanda, prioridad reducida y modo eficiencia. |
 | **Almacenamiento** | `Alt+5` | Unidades, archivos grandes por umbral y carpeta, desglose por tipo con mapa de bloques, carpetas con más peso, duplicados exactos con eliminación individual confirmada y acceso a Configuración y papelera. |
 | **Herramientas** | `Alt+6` | Accesos a Configuración de Windows, aplicaciones de inicio con gestión reversible de entradas del usuario y estado de batería. |
 | **Preferencias** | `Alt+7` | Tema, movimiento reducido, perfil de uso, intervalo 1 s/3 s, umbral de alerta, arranque medido, evolución de batería, historial de alertas, seguridad de solo lectura, historial de acciones con exportación y copia de muestras. |
-| **Optimizar** | `Alt+8` | Revisión de cinco muestras y plan guiado por perfil. Cada intervención se confirma en su propia herramienta. |
+| **Optimizar** | `Alt+8` | Acciones directas de RAM y DNS, limpieza selectiva y eficiencia de CPU reversible. |
 | **Internet** | `Alt+9` | Wi-Fi, latencia al router, UDP local, TCP por proceso y comparación DNS bajo demanda. |
 
 ## Primer recorrido
 
-Ejecuta `cargo run --release --locked`. En Optimizar espera las cinco muestras y elige las recomendaciones aplicables. Revisa el resultado de cada acción antes de decidir si necesitas la siguiente. En Preferencias puedes consultar el historial. El recorte de memoria puede ser temporal y aumentar las lecturas de disco al volver a abrir la aplicación.
+Ejecuta `cargo run --release --locked`. En Inicio u Optimizar pulsa Liberar RAM o Vaciar DNS para ejecutar la acción. En Optimizar también puedes activar el modo de eficiencia para la aplicación minimizada que indica el botón y restaurarlo después. Revisa el resultado de cada acción antes de decidir si necesitas la siguiente. En Preferencias puedes consultar el historial. El recorte de memoria puede ser temporal y aumentar las lecturas de disco al volver a abrir la aplicación.
 
 ## Herramientas de Inicio
 
-- **Limpiar disco:** inventario de solo lectura de temporales y cachés del perfil y temporales antiguos de Windows, con categorías, filtro, selección por archivo, confirmación por páginas y eliminación segura de archivos que no hayan cambiado. Incluye caché de miniaturas (`thumbcache_*.db` e `iconcache_*.db`).
-- **Impulso de RAM:** reduce páginas residentes de hasta 25 procesos elegidos sin cerrarlos y muestra el cambio medido a los dos segundos, sin garantizar mejoras.
+- **Limpiar disco:** inventario de solo lectura de temporales y cachés del perfil y temporales antiguos de Windows, con categorías, filtro, selección por archivo, un botón de borrado definitivo para la selección de todas las páginas y eliminación segura de archivos que no hayan cambiado. Incluye caché de miniaturas (`thumbcache_*.db` e `iconcache_*.db`).
+- **Impulso de RAM:** el acceso directo recorta páginas residentes de hasta cuatro aplicaciones minimizadas con al menos 32 MB sin cerrarlas y muestra el cambio medido a los dos segundos, sin garantizar mejoras.
 - **Reparar DNS y red:** mide resolución DNS, conexión TCP a `www.microsoft.com:443` e ICMP real a `1.1.1.1` con pérdida y jitter; permite leer adaptadores con `GetAdaptersAddresses` (IPv4, IPv6, puerta de enlace, DNS, MTU, MAC y enlace negociado). «Iniciar prueba de velocidad» usa WinHTTP nativo y, solo al pulsar, descarga 5 MB y sube 1 MB a `speed.cloudflare.com`; el vaciado de DNS es explícito y muestra antes y después.
 - **Temperaturas:** sensores de almacenamiento por IOCTL con origen visible; CPU y GPU según Windows o proveedores compatibles en ejecución.
 - **Plan de energía:** lista y cambia planes con `powercfg.exe`, valida el identificador y permite volver al plan anterior durante la sesión.

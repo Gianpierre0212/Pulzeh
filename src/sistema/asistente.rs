@@ -63,7 +63,7 @@ impl Asistente {
         if self.escaneo.is_some() || self.tareas.borrando.is_some() {
             return;
         }
-        self.tareas.confirmar = false;
+
         self.tareas.pagina = 0;
         self.temporales = None;
         self.tareas.buscar.clear();
@@ -76,11 +76,11 @@ impl Asistente {
         }));
     }
 
-    pub fn recibir(&mut self) {
+    pub fn recibir(&mut self, limpieza_abierta: bool) {
         if let Some(rx) = &self.escaneo {
             match rx.try_recv() {
                 Ok(datos) => {
-                    if self.herramienta == Some(3) {
+                    if limpieza_abierta || self.herramienta == Some(3) {
                         self.temporales = Some(datos);
                     }
                     self.escaneo = None;
@@ -283,4 +283,24 @@ pub fn espacio_libre(discos: &sysinfo::Disks) -> Option<u64> {
                 && d.total_space() > 0
         })
         .map(|d| d.available_space())
+}
+
+#[test]
+fn conserva_inventario_solo_mientras_esta_abierta_la_limpieza() {
+    for (herramienta, optimizar, esperado) in [
+        (None, true, true),
+        (Some(3), false, true),
+        (None, false, false),
+    ] {
+        let (tx, rx) = mpsc::channel();
+        let mut a = Asistente {
+            herramienta,
+            escaneo: Some(rx),
+            ..Default::default()
+        };
+        tx.send(Temporales::default()).unwrap();
+        a.recibir(optimizar);
+        assert_eq!(a.temporales.is_some(), esperado);
+        assert!(a.escaneo.is_none());
+    }
 }

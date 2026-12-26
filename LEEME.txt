@@ -2,9 +2,12 @@ PULZEH 2.0.0 para Windows de 64 bits
 Compilación local sin firma digital
 
 1. Extrae el ZIP y abre PULZEH.exe con tu cuenta normal de Windows.
-2. En Optimizar (Alt+8) espera cinco lecturas. Elige qué revisar.
+2. En Inicio u Optimizar (Alt+8) pulsa Liberar RAM o Vaciar DNS.
+   RAM actúa sobre hasta cuatro aplicaciones minimizadas de al menos 32 MB.
+   DNS vacía la caché y prueba www.microsoft.com y 1.1.1.1.
+   Eficiencia de CPU se aplica a la app indicada y se puede restaurar.
 3. En Preferencias (Alt+7) ajusta el perfil, el tema y el movimiento.
-4. Para comparar resultados vuelve a Optimizar y pulsa Volver a medir.
+4. En Limpiar disco selecciona los archivos y confirma el borrado permanente.
 
 Qué debes revisar antes de confirmar
 

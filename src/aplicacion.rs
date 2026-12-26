@@ -208,24 +208,15 @@ impl eframe::App for AplicacionPulzeh {
             .centro
             .utilidades
             .resultado_copia(&mut self.centro.historial);
-        self.centro.asistente.recibir();
-        // Los resultados llegan incluso si el usuario deja abierta otra vista.
-        for resultado in self.centro.optimizacion.recibir() {
-            if resultado.id == "disco" {
-                self.actualizar_disco = true;
-                self.centro.asistente.temporales = None;
-            }
-            if resultado.id == "ram" {
-                self.centro.asistente.tareas.seleccion.clear();
-            }
-            self.centro.historial.registrar(
-                &resultado.titulo,
-                resultado.estado.etiqueta(),
-                "",
-                "",
-                0,
-                false,
-            );
+        self.centro.asistente.recibir(self.centro.mostrar_limpieza);
+        if self
+            .centro
+            .eficiencia
+            .as_ref()
+            .is_some_and(|e| e.finalizada())
+        {
+            self.centro.eficiencia = None;
+            self.centro.ajuste = "La aplicación en modo eficiencia terminó.".into();
         }
         let termico = self.vista_actual == modelos::Vista::Hardware
             || (self.vista_actual == modelos::Vista::Inicio
@@ -380,6 +371,7 @@ impl eframe::App for AplicacionPulzeh {
                 .monitor
                 .pedir
                 .try_send(Pedido {
+                    optimizar: self.vista_actual == modelos::Vista::Optimizar,
                     hardware,
                     disco,
                     procesos: matches!(
@@ -463,22 +455,14 @@ impl eframe::App for AplicacionPulzeh {
             &mut self.filtro_procesos,
             &mut self.centro,
         ) {
-            if nueva_vista == modelos::Vista::Optimizar && self.centro.asistente.actual.is_none() {
-                self.centro.asistente.empezar();
-            }
             if nueva_vista != self.vista_actual {
-                if self.vista_actual == modelos::Vista::Optimizar
-                    && self.centro.optimizacion.fase
-                        == sistema::plan::FaseOptimizacion::Confirmacion
-                {
-                    self.centro.optimizacion.fase = sistema::plan::FaseOptimizacion::Seleccion;
-                    self.centro.optimizacion.confirmar = false;
-                }
                 if nueva_vista == modelos::Vista::Procesos {
                     self.centro.seccion_procesos = 0;
                 }
                 self.centro.utilidades.salir_vista();
-                self.centro.confirmar_dns = false;
+                self.centro.mostrar_limpieza = false;
+                self.centro.asistente.temporales = None;
+                self.centro.asistente.herramienta = None;
                 self.actualizar_disco |= nueva_vista == modelos::Vista::Espacio;
             }
             self.vista_actual = nueva_vista;

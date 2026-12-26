@@ -110,6 +110,18 @@ pub struct Eficiencia {
 }
 
 impl Eficiencia {
+    pub fn minimizada(pid: u32, inicio: u64, nombre: String) -> Result<Self, String> {
+        if !super::mantenimiento::minimizadas().contains(&pid) {
+            return Err("La aplicación ya no está minimizada. No se hicieron cambios.".into());
+        }
+        Self::activar(pid, inicio, nombre)
+    }
+    pub fn finalizada(&self) -> bool {
+        // El identificador sigue abierto mientras exista la instancia.
+        let mut codigo = 0;
+        unsafe { GetExitCodeProcess(self.proceso, &mut codigo) != 0 && codigo != 259 }
+    }
+
     pub fn activar(pid: u32, inicio: u64, nombre: String) -> Result<Self, String> {
         if pid <= 4 || pid == std::process::id() || !super::mantenimiento::misma_sesion(pid) {
             return Err("Selecciona otra aplicación de tu sesión".into());

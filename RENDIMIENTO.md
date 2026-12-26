@@ -1,5 +1,30 @@
 # Rendimiento y mediciones — PULZEH 2.0.0
 
+## Rediseño 4f29f63, antes de los botones directos
+
+El primer recorrido terminó a mitad de Procesos. En el segundo, completo, Hardware registró 0,137 % de CPU media, 1,338 % de pico y 125,56 MB residentes. Inicio registró 0,261 % y 124,88 MB. Son mediciones de la aplicación en un equipo con otras tareas activas. El consumo de memoria fue mayor que en 8c728a1. Este recorrido no incluye Optimizar ni sirve como validación del ejecutable posterior.
+
+## Encargo anterior (prompt de 72af4b9)
+
+### Línea base medida antes del rediseño
+
+`target/release/PULZEH.exe` anterior (5 361 152 bytes, SHA-256 `F7A267B214BC84E15640569706A65822F63CD4B268CDAF1461E191D5E5896041`), recorrido completo de 310 s con `pruebas/medir.ps1` sobre `target/medicion/muestras-20261224034126.csv` (742 muestras; resumen con `pruebas/resumir.ps1 -Archivo`; la primera muestra es a los 3,21 s y la última a los 312,03 s):
+
+| Fase | Muestras | CPU media % | p95 % | Máx % | SYS media % | Residente MB | Privada MB | Hilos máx | Handles máx |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Inicio | 136 | 0,914 | 1,641 | 2,373 | 5,286 | 119,93 | 106,53 | 21 | 437 |
+| Hardware | 145 | 0,172 | 0,910 | 1,655 | 4,800 | 120,63 | 106,48 | 18 | 433 |
+| Rendimiento | 144 | 0,288 | 1,166 | 1,425 | 4,883 | 122,21 | 112,84 | 15 | 566 |
+| Procesos | 144 | 0,239 | 1,172 | 1,646 | 4,091 | 122,47 | 113,44 | 13 | 564 |
+| Cambios de vista | 96 | 0,318 | 0,973 | 2,348 | 4,251 | 122,96 | 113,83 | 14 | 562 |
+| Minimizada | 77 | 0,143 | 0,705 | 1,168 | 4,021 | 123,21 | 113,88 | 15 | 428 |
+
+Referencia histórica de Hardware en `4c6b887`: 0,188 % de CPU media y 124,14 MB residentes. La fase Inicio de la línea base seguía incluyendo la portada animada; tras el rediseño la portada es estática y el repintado en reposo es una vez por segundo, por lo que la comparación directa es la del recorrido completo.
+
+### Recorridos de 8c728a1
+
+Los recorridos de 8c728a1 están en [primera medición](pruebas/recorrido-8c728a1-1.csv) y [segunda medición](pruebas/recorrido-8c728a1-2.csv), con 743 y 736 muestras. Hardware registró medias de 0,179 % y 0,173 % de CPU y 120,07 y 120,06 MB residentes respectivamente.
+
 ## Recorrido de 4c6b887 en Windows
 
 Ejecutable optimizado de 5 360 640 bytes. SHA-256 D3532FD15FF048DC9BEAF736DD0020D054B60DCC5CB0084113C14956191B590E. La corrección posterior 451abd4 afecta a la recepción del resultado de duplicados. El recorrido corresponde al binario anterior a esa corrección. Datos en [recorrido-4c6b887.csv](pruebas/recorrido-4c6b887.csv).

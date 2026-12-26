@@ -46,9 +46,6 @@ impl Galeria {
         }
         c.seccion_hardware = if i == 11 { 1 } else { 0 };
         c.seccion_internet = if i == 14 { 1 } else { 0 };
-        if *v != vista && vista == Optimizar {
-            c.asistente.empezar();
-        }
         *v = vista;
         let claro = i % 2 == 1;
         c.claro = claro;

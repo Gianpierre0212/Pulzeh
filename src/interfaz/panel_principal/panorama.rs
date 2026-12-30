@@ -1,7 +1,7 @@
-//! Dibujo vectorial de Inicio. El paisaje es decorativo y queda separado de las mediciones.
+//! Dibujo vectorial de Inicio. El medidor solo refleja la última lectura.
 use super::{Icono, formatear_velocidad_red, pintar_icono, titular};
 use crate::interfaz::estilos::*;
-use eframe::egui::*;
+use egui::*;
 
 fn punto(m: &mut Mesh, pos: Pos2, color: Color32) -> u32 {
     let i = m.vertices.len() as u32;
@@ -9,100 +9,85 @@ fn punto(m: &mut Mesh, pos: Pos2, color: Color32) -> u32 {
     i
 }
 
-// Un cielo en degradado y cordilleras de curvas de nivel, sin texturas ni repintado continuo.
-pub(super) fn paisaje(ui: &Ui, r: Rect) {
+// El arco traduce el porcentaje real de memoria física utilizada.
+pub(super) fn medidor(ui: &Ui, r: Rect, ram: Option<f32>, disponible: u64) {
     let p = ui.painter_at(r);
+    let fondo = Color32::from_rgb(31, 40, 86);
+    p.rect_filled(r, 16, fondo);
     let mut m = Mesh::default();
-    let colores = [
-        Color32::from_rgb(22, 36, 64),
-        Color32::from_rgb(38, 47, 96),
-        Color32::from_rgb(58, 42, 103),
-        Color32::from_rgb(15, 91, 100),
-    ];
-    p.rect_filled(r, 20, colores[0]);
-    let area = r.shrink(0.5);
-    // La malla sigue los bordes redondeados del panel.
-    let mut anterior = None;
-    for i in 0..=64 {
-        let t = (1. - (i as f32 * std::f32::consts::PI / 64.).cos()) * 0.5;
-        let x = area.left() + t * area.width();
-        let d = (20. - (x - area.left()).min(area.right() - x)).max(0.);
-        let margen = 20. - (400. - d * d).max(0.).sqrt();
+    let mut ant = None;
+    for k in 0..=64 {
+        let t = (1. - (std::f32::consts::PI * k as f32 / 64.).cos()) * 0.5;
+        let x = r.left() + r.width() * t;
+        let d = (16. - (x - r.left()).min(r.right() - x)).max(0.);
+        let margen = 16. - (256. - d * d).max(0.).sqrt();
         let a = punto(
             &mut m,
-            pos2(x, area.top() + margen),
-            colores[0].lerp_to_gamma(colores[2], t),
+            pos2(x, r.top() + margen),
+            fondo.lerp_to_gamma(Color32::from_rgb(61, 74, 167), t),
         );
         let b = punto(
             &mut m,
-            pos2(x, area.bottom() - margen),
-            colores[1].lerp_to_gamma(colores[3], t),
+            pos2(x, r.bottom() - margen),
+            Color32::from_rgb(36, 48, 103).lerp_to_gamma(Color32::from_rgb(36, 63, 138), t),
         );
-        if let Some((u, v)) = anterior {
+        if let Some((u, v)) = ant {
             m.add_triangle(u, v, a);
             m.add_triangle(a, v, b);
         }
-        anterior = Some((a, b));
+        ant = Some((a, b));
     }
     p.add(Shape::mesh(m));
-    let centro = r.min + vec2(r.width() * 0.806, r.height() * 0.48);
-    let sol = Color32::from_rgb(144, 251, 222);
-    for i in (1..=15).rev() {
-        p.circle_filled(centro, 33. + i as f32 * 4.6, sol.gamma_multiply(0.014));
-    }
-    for radio in [54_f32, 68., 78.] {
-        p.circle_stroke(
-            centro,
-            radio.min(r.height() * 0.49),
-            Stroke::new(0.8_f32, sol.gamma_multiply(0.20)),
+    let centro = r.right_center() - vec2(105., 0.);
+    let anillo =
+        |a: f32, radio: f32| centro + Vec2::angled((0.75 + 1.5 * a) * std::f32::consts::PI) * radio;
+    for n in 0..=48 {
+        let a = n as f32 / 48.;
+        p.line_segment(
+            [
+                anillo(a, 66.),
+                anillo(a, if n % 4 == 0 { 74. } else { 69. }),
+            ],
+            Stroke::new(1.3_f32, Color32::from_white_alpha(125)),
         );
     }
-    p.circle_filled(centro, 35., sol);
-    for i in 0..32 {
-        let t = i as f32 / 31.;
-        let mut linea = Vec::with_capacity(101);
-        for j in 0..=100 {
-            let u = j as f32 / 100.;
-            let x = r.left() + r.width() * (0.405 + 0.588 * u);
-            let amplitud = (u * 3.).min(1.);
-            let y = 0.69
-                + 0.21 * t
-                + amplitud
-                    * (0.13 * (u * 9. + t * 3.1).sin() + 0.057 * (u * 15. - t * 1.7).cos()
-                        - 0.22 * u);
-            linea.push(pos2(
-                x,
-                r.top()
-                    + (0.65 + (y - 0.65) * ((u * 6.).min(1.) * ((1. - u) * 7.).min(1.))).min(0.95)
-                        * r.height(),
+    for (fraccion, color) in [
+        (1., Color32::from_white_alpha(38)),
+        (
+            ram.unwrap_or_default().clamp(0., 100.) / 100.,
+            Color32::from_rgb(114, 235, 236),
+        ),
+    ] {
+        if fraccion > 0. {
+            p.add(Shape::line(
+                (0..=90)
+                    .map(|n| anillo(n as f32 * fraccion / 90., 57.))
+                    .collect(),
+                Stroke::new(9_f32, color),
             ));
         }
-        let color = sol.lerp_to_gamma(Color32::from_rgb(171, 149, 255), t);
-        if i == 0 {
-            let mut suelo = Mesh::default();
-            for (j, v) in linea.iter().enumerate() {
-                let a = punto(
-                    &mut suelo,
-                    *v,
-                    Color32::from_rgb(29, 49, 78)
-                        .gamma_multiply((j.min(100 - j) as f32 / 16.).min(1.)),
-                );
-                punto(&mut suelo, pos2(v.x, r.bottom() - 4.), Color32::TRANSPARENT);
-                if j > 0 {
-                    suelo.add_triangle(a - 2, a - 1, a);
-                    suelo.add_triangle(a, a - 1, a + 1);
-                }
-            }
-            p.add(Shape::mesh(suelo));
-        }
-        p.add(Shape::line(
-            linea,
-            Stroke::new(
-                if i == 0 { 1.8_f32 } else { 1. },
-                color.gamma_multiply(0.82 - 0.54 * t),
-            ),
-        ));
     }
+    p.text(
+        centro - vec2(0., 6.),
+        Align2::CENTER_CENTER,
+        ram.map_or("—".into(), |v| format!("{v:.0}%")),
+        FontId::proportional(30.),
+        Color32::WHITE,
+    );
+    p.text(
+        centro + vec2(0., 18.),
+        Align2::CENTER_CENTER,
+        "RAM en uso",
+        FontId::proportional(12.),
+        Color32::from_rgb(214, 227, 255),
+    );
+    p.text(
+        centro + vec2(0., 66.),
+        Align2::CENTER_CENTER,
+        format!("{:.1} GB libres", disponible as f64 / 1e9),
+        FontId::proportional(13.),
+        Color32::WHITE,
+    );
 }
 
 pub(super) fn fila(

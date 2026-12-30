@@ -1,3 +1,5 @@
+> Histórico de versiones anteriores. Para 3.0.0 consulta el [informe vigente](docs/INFORME-3.md) y la [guía](README.md).
+
 # Funcionalidades de PULZEH 2.0.0
 
 ## Revisión de PULZEH 2.0.0 hasta 451abd4

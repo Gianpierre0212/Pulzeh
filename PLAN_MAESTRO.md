@@ -1,8 +1,41 @@
+# PULZEH 1.0.0 oficial · 28 de diciembre de 2026
+
+La revisión [1.0.3](pulzeh103/README.md) comprueba el beneficio por proceso y evita reintentos sin mejora. El [informe de las dos series](docs/INFORME-103.md) separa la comparación directa de 1.0.2 con Microsoft de la comprobación posterior de 1.0.3 frente al control.
+
+La revisión [1.0.1](pulzeh101/README.md) incorpora la [comparación de CPU total](docs/INFORME-101.md). La versión oficial 1.0.0 se conserva como referencia.
+
+La serie oficial empieza en 1.0.0 tras el desarrollo de 5.3.2. La versión portable para Windows x64 se desarrolla en [pulzeh1](pulzeh1/README.md). Consulta la [guía de uso](pulzeh1/LEEME.txt), los [resultados de 1.0.0](docs/INFORME-100.md), los [resultados de 5.3.2](docs/INFORME-532.md), los [resultados de 5.3](docs/INFORME-53.md), los [resultados de 5.2](docs/INFORME-52.md), los [resultados de 5.1](docs/INFORME-51.md), los [resultados de 5.0](docs/INFORME-50.md), el [estudio de 4.3](docs/INFORME-43.md) y el [incidente de 3.3](docs/INFORME-40.md). El ZIP de fuentes de 5.3.1 conserva la revisión anterior. La 3.3 sigue retirada.
+
+---
+
 # PLAN MAESTRO — PULZEH 2.0
 
 ## Interacción vigente
 
 Inicio y Optimizar comparten las acciones de RAM y DNS. Limpieza muestra el inventario y deja la decisión final de borrado al usuario. CPU aplica EcoQoS a la aplicación indicada y permite restaurar el ajuste. El flujo guiado descrito en el historial quedó retirado.
+
+## PULZEH 3.3.0 · 26 de diciembre de 2026
+
+[Informe de motores, mediciones y límites](docs/INFORME-33.md). La entrega local está en `output/entrega-33`. Incluye 25 categorías de limpieza, inventario de almacenamiento, diagnóstico de tráfico por proceso bajo permisos, historial de arranque y una lectura alternativa de procesos. Se verificaron 109 pruebas integradas y tres estructuras simuladas de caché. La validación frente a productos rivales instalados sigue pendiente.
+
+## Historial de motores internos · candidata 3.2 del 26 de diciembre de 2026
+
+Se conserva la entrega 3.2 en su carpeta. La candidata se compila en un destino independiente y comparte el número de versión. La [auditoría de las 14 referencias](docs/AUDITORIA-COMPETENCIA-32.md) describe la entrega anterior. La comparación con los productos de terceros sigue siendo documental.
+
+| Área | Estado de la candidata | Evidencia local | Pendiente |
+|---|---|---|---|
+| Revisión | Cinco lecturas, cuatro intervalos, máximos por recurso y enlace al proceso | `motores/revision.rs` descarta PID reutilizados. Prueba de interfaz de Optimizar | Medir el tiempo hasta resolver una incidencia real |
+| RAM y CPU | Presión e inactividad compartidas por impulso manual y automático. Referencia de memoria y restauración de EcoQoS | Pruebas con auxiliar propio, lecturas a 2, 30 y 180 s y comparación por identidad | Medir respuesta al reactivar aplicaciones con presión real |
+| Limpieza | 17 categorías, validación de ruta e identidad, desglose de omisiones. Papelera y paquetes antiguos solo en inventario | Perfil sintético con 17 candidatos y 10 eliminaciones elegidas, prueba de bloqueo y doble enlace | Validar versiones reales de navegadores y ampliar reglas por aplicación |
+| Procesos | DLL y módulos por proceso, fallos de página y usuarios de un archivo local | Consultas nativas sobre el ejecutable de prueba y rechazo por cambio de fecha | Cobertura de procesos protegidos limitada por Windows |
+| Internet | Recuento TCP temporal por proceso y cobertura de sesiones, reparación DNS con confirmación | Contadores sintéticos con reinicio e interrupción. Cancelación en la interfaz | EStats depende de Windows. Faltan bytes UDP y ensayos con VPN y fallos reales |
+| Arranque | Consulta del evento 101 de los últimos 30 días sin exigir respaldo previo | Pruebas de XML, control visible y denegación de acceso local | Comprobar demoras en un equipo con acceso al canal. Probar restauración tras reinicio en VM |
+
+**Resultado local.** La ejecución integral pasó las 100 pruebas, incluidas las tres especiales. Tras precisar los mensajes de diagnóstico y unificar la llamada de recorte, se repitieron las 97 pruebas normales sin fallos. Formato y Clippy con advertencias como errores pasaron. El ejecutable extraído del ZIP dibujó 180 cuadros de prueba a 1575 × 950 con una media de 6,025 ms y percentil 95 de 7,854 ms en esta máquina. Es una prueba de dibujo, sin comparación de rendimiento con otros productos. Se comprobaron las sumas de la entrega anterior.
+
+La candidata portable sin firma está en `output/motores/PULZEH-Motores-Windows-x64.zip` junto a `SHA256SUMS.txt`. El ejecutable tiene 4 767 744 bytes. La consulta local del canal de diagnóstico de arranque recibió acceso denegado.
+
+Para repetir la comprobación normal en Windows x64, ejecutar `python pruebas/verificar_motores.py`. Para incluir los auxiliares aislados, ejecutar `cargo test --locked --offline -- --include-ignored --skip cache_real_desechable --test-threads=2`. La segunda comprobación tarda algo más de tres minutos. No se debe recompilar el mismo ejecutable de pruebas mientras se está ejecutando.
 
 ## Encargo anterior (prompt de `72af4b9`): fiabilidad, rediseño y mantenimiento guiado
 

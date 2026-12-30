@@ -1,7 +1,6 @@
 use crate::interfaz::estilos::{RADIO_CONTROL, RADIO_TARJETA};
 use crate::modelos::Vista;
 use crate::sistema::red::EstadisticasRed;
-use eframe::egui;
 
 const ESPACIADO_SECCION: f32 = crate::interfaz::estilos::ESPACIO_3;
 
@@ -71,41 +70,54 @@ pub fn mostrar(
         }
     }
     use super::estilos::*;
-    // El carril siempre deja sitio para las nueve rutas, incluso al reducir la altura.
+    let familia = match vista_actual {
+        Vista::Hardware | Vista::Procesos | Vista::Internet => Vista::Dashboard,
+        Vista::Utilidades => Vista::Optimizar,
+        v => v,
+    };
+    let compacto = contexto.content_rect().width() < 1120.;
     egui::SidePanel::left("rutas")
-        .exact_width(105.)
+        .exact_width(if compacto { 96. } else { 186. })
         .resizable(false)
         .show_separator_line(false)
         .frame(
             egui::Frame::new()
                 .fill(color_barra_lateral())
-                .inner_margin(egui::Margin::symmetric(7, 10)),
+                .inner_margin(egui::Margin::symmetric(10, 20)),
         )
         .show(contexto, |ui| {
-            let alto = ui.available_height();
-            let h = ((alto - 118.) / 9.).clamp(47., 70.);
-            ui.spacing_mut().item_spacing.y = 2.;
-            ui.vertical_centered(|ui| {
-                let tam = logo_pulzeh.size_vec2();
-                ui.add(
-                    egui::Image::new(logo_pulzeh)
-                        .tint(tono([255, 255, 255], [20, 80, 90]))
-                        .fit_to_exact_size(tam * (57. / tam.x)),
-                );
-            });
-            ui.add_space(10.);
+            if compacto {
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Image::new(logo_pulzeh).fit_to_exact_size(egui::Vec2::splat(37.)));
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.add_space(4.);
+                    ui.add(egui::Image::new(logo_pulzeh).fit_to_exact_size(egui::Vec2::splat(34.)));
+                    ui.add(
+                        egui::Label::new(titular(env!("MARCA"), 22.).extra_letter_spacing(1.))
+                            .truncate(),
+                    )
+                    .on_hover_text(env!("MARCA"));
+                });
+            }
+            ui.add_space(32.);
+            ui.spacing_mut().item_spacing.y = 6.;
             for (vista, icono, titulo, atajo) in [
                 (Vista::Inicio, Icono::Resumen, "Inicio", "Alt+1"),
                 (Vista::Optimizar, Icono::Brillo, "Optimizar", "Alt+8"),
+                (Vista::Espacio, Icono::Disco, "Limpieza", "Alt+5"),
                 (Vista::Dashboard, Icono::Procesos, "Rendimiento", "Alt+2"),
-                (Vista::Hardware, Icono::Hardware, "Hardware", "Alt+3"),
-                (Vista::Procesos, Icono::Lista, "Procesos", "Alt+4"),
-                (Vista::Espacio, Icono::Disco, "Espacio", "Alt+5"),
-                (Vista::Internet, Icono::Red, "Internet", "Alt+9"),
-                (Vista::Utilidades, Icono::Caja, "Herramientas", "Alt+6"),
-                (Vista::Centro, Icono::Ajustes, "Preferencias", "Alt+7"),
+                (Vista::Centro, Icono::Ajustes, "Ajustes", "Alt+7"),
             ] {
-                if boton_navegacion(ui, icono, titulo, vista_actual == vista, atajo, h) {
+                if boton_navegacion(
+                    ui,
+                    icono,
+                    titulo,
+                    familia == vista,
+                    atajo,
+                    if compacto { 59. } else { 45. },
+                ) {
                     nueva_vista = Some(vista);
                 }
             }
@@ -115,8 +127,17 @@ pub fn mostrar(
                         .size(11.)
                         .color(color_secundario()),
                 );
-                let ritmo = centro.perfil.intervalo_segundos(centro.ahorro);
-                ui.label(titular(format!("●  En vivo  {ritmo} s"), 11.).color(color_acento()));
+                if ui
+                    .button(if centro.claro { "Oscuro" } else { "Claro" })
+                    .on_hover_text("Cambiar el tema")
+                    .clicked()
+                {
+                    centro.tema_windows = false;
+                    centro.claro = !centro.claro;
+                }
+                if !compacto {
+                    ui.label(titular(centro.perfil.nombre(), 13.).color(color_secundario()));
+                }
             });
         });
     egui::CentralPanel::default()
@@ -139,38 +160,20 @@ pub fn mostrar(
                         .inner_margin(egui::Margin::symmetric(16, 20))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
-                            if vista_actual != Vista::Inicio {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        titular(
-                                            match vista_actual {
-                                                Vista::Optimizar | Vista::Utilidades => {
-                                                    "MANTENIMIENTO"
-                                                }
-                                                Vista::Centro => "PERSONALIZACIÓN",
-                                                _ => "MONITOR DEL SISTEMA",
-                                            },
-                                            11.,
-                                        )
-                                        .color(color_acento()),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if ui
-                                                .button(if centro.claro {
-                                                    "Tema oscuro"
-                                                } else {
-                                                    "Tema claro"
-                                                })
-                                                .clicked()
-                                            {
-                                                centro.claro = !centro.claro;
-                                            }
-                                            ui.weak(centro.perfil.nombre());
-                                        },
-                                    );
+                            let rutas:&[(Vista,Icono,&str)]=match familia{
+                                Vista::Dashboard=> &[(Vista::Dashboard,Icono::Procesos,"Resumen"),(Vista::Procesos,Icono::Lista,"Procesos"),(Vista::Hardware,Icono::Hardware,"Hardware"),(Vista::Internet,Icono::Red,"Internet")],
+                                Vista::Optimizar=> &[(Vista::Optimizar,Icono::Brillo,"Acciones"),(Vista::Utilidades,Icono::Caja,"Inicio de Windows y utilidades")],
+                                _=>&[],
+                            };
+                            if !rutas.is_empty(){
+                                ui.horizontal_wrapped(|ui| {
+                                    for &(destino,icono,nombre) in rutas{
+                                        let activo=vista_actual==destino;
+                                        mostrar_icono(ui,icono,17.,if activo{color_acento()}else{color_secundario()});
+                                        if ui.selectable_label(activo,titular(nombre,14.)).clicked(){nueva_vista=Some(destino);}
+                                    }
                                 });
+                                ui.add_space(10.);
                             }
                             match vista_actual {
                                 Vista::Optimizar => {
@@ -216,6 +219,16 @@ pub fn mostrar(
                                     }
                                 }
                                 Vista::Espacio => {
+                                    mostrar_cabecera(ui,"Limpieza","Analiza los archivos y confirma solo los que quieras eliminar.",None);
+                                    ui.add_space(12.);
+                                    tarjeta(ui,|ui|{
+                                        if !centro.mostrar_limpieza {
+                                            if inicio::accion(ui,"Limpiar disco"){centro.mostrar_limpieza=true;centro.asistente.analizar();}
+                                        }else{
+                                            inicio::disco(ui,&mut centro.asistente);
+                                        }
+                                    });
+                                    ui.add_space(18.);
                                     utilidades::espacio(ui, &mut centro.utilidades, discos)
                                 }
                                 Vista::Utilidades => utilidades::caja(
@@ -294,6 +307,7 @@ pub fn mostrar(
     nueva_vista
 }
 
+mod consultar;
 mod inicio;
 mod internet;
 mod optimizacion;
@@ -338,19 +352,36 @@ fn boton_navegacion(
             },
         );
     }
-    let centro = rectangulo.center();
-    let tam = (alto * 0.36).min(22.);
+    let compacto = rectangulo.width() < 115.;
+    let centro = if compacto {
+        rectangulo.center()
+    } else {
+        rectangulo.left_center() + egui::vec2(23., 0.)
+    };
+    let tam = 20.;
     pintar_icono(
         &pintor,
-        egui::Rect::from_center_size(centro - egui::vec2(0., 8.), egui::Vec2::splat(tam)),
+        egui::Rect::from_center_size(
+            centro - egui::vec2(0., if compacto { 8. } else { 0. }),
+            egui::Vec2::splat(tam),
+        ),
         icono,
         color,
     );
     pintor.text(
-        centro + egui::vec2(0., tam * 0.63),
-        egui::Align2::CENTER_CENTER,
+        centro
+            + if compacto {
+                egui::vec2(0., 14.)
+            } else {
+                egui::vec2(22., 0.)
+            },
+        if compacto {
+            egui::Align2::CENTER_CENTER
+        } else {
+            egui::Align2::LEFT_CENTER
+        },
         titulo,
-        egui::FontId::proportional(12.),
+        egui::FontId::proportional(if compacto { 11.5 } else { 15. }),
         color,
     );
     if enfocado {
@@ -873,7 +904,9 @@ fn mostrar_hardware(
     if seccion == 0 {
         ui.add_space(4.);
 
-        let modelo_cpu = if sistema.marca.is_empty() {
+        let modelo_cpu = if !centro.modelo_cpu.is_empty() {
+            &centro.modelo_cpu
+        } else if sistema.marca.is_empty() {
             "No disponible"
         } else {
             &sistema.marca
@@ -895,7 +928,7 @@ fn mostrar_hardware(
             );
             ui.add_space(10.);
         }
-        let nucleos_logicos = sistema.nucleos.len();
+        let nucleos_logicos = sistema.logicos();
         static FISICOS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let nucleos_fisicos = FISICOS.get_or_init(|| {
             sysinfo::System::physical_core_count().map_or_else(|| "—".into(), |v| v.to_string())
@@ -936,12 +969,23 @@ fn mostrar_hardware(
                     &centro.gpu
                 },
                 &centro.motor.map_or_else(
-                    || "Actividad no disponible".into(),
+                    || {
+                        if centro.actividad_gpu {
+                            "Esperando lectura de GPU".into()
+                        } else {
+                            "Medición en pausa".into()
+                        }
+                    },
                     |v| format!("Motor más ocupado · {v:.1}%"),
                 ),
                 super::estilos::color_memoria(),
             );
         });
+        ui.add_space(8.);
+        ui.checkbox(
+            &mut centro.actividad_gpu,
+            "Medir la actividad de GPU en esta pestaña",
+        );
         ui.add_space(ESPACIADO_SECCION);
     }
     if seccion == 1 {
@@ -1202,7 +1246,7 @@ fn mostrar_pantalla_procesos(
         return;
     }
     ui.columns(3, |cols| {
-        let n = sistema.nucleos.len().max(1) as f32;
+        let n = sistema.logicos() as f32;
         let procesos = &sistema.procesos;
         let a = procesos
             .values()
@@ -1270,7 +1314,7 @@ fn mostrar_pantalla_procesos(
                             }
                             ui.label(format!(
                                 "CPU {:.1}%   ·   RAM {}   ·   Lectura {}   ·   Escritura {}",
-                                cpu / sistema.nucleos.len().max(1) as f32,
+                                cpu / sistema.logicos() as f32,
                                 formatear_bytes(ram),
                                 formatear_bytes(lectura),
                                 formatear_bytes(escritura)
@@ -1321,7 +1365,7 @@ fn mostrar_pantalla_procesos(
             }
         });
     });
-    let cantidad_cpu_logica = sistema.nucleos.len().max(1) as f32;
+    let cantidad_cpu_logica = sistema.logicos() as f32;
     let criterio = (centro.orden, centro.inverso, centro.solo_red);
     let reordenar = tabla.criterio != criterio
         || tabla.busqueda != *filtro
@@ -1546,7 +1590,11 @@ fn mostrar_pantalla_procesos(
                             |ms| format!("{:.1} s", ms as f64 / 1000.)
                         )
                     ));
+                    if let Some(fallos) = d.fallos_pagina {
+                        ui.weak(format!("{fallos} fallos de página acumulados al consultar · incluyen páginas recuperadas sin leer el disco."));
+                    }
                 }
+                consultar::modulos(ui, &mut centro.modulos, pid, inicio);
                 ui.collapsing(
                     format!("Conexiones TCP ({})", tcp.get(&pid).copied().unwrap_or(0)),
                     |ui| {
@@ -1596,10 +1644,14 @@ fn mostrar_pantalla_procesos(
                         centro.cerrar = Some((pid, inicio));
                     }
                 }
+                if !sistema.minimizadas.contains(&pid) {
+                    ui.weak("Para ajustar RAM, prioridad o eficiencia, minimiza primero todas las ventanas de esta aplicación.");
+                    return;
+                }
                 inicio::memoria(ui, &mut centro.asistente.tareas, p);
                 ui.label(&centro.asistente.tareas.memoria);
-                if centro.prioridad.is_none() {
-                    ui.label("Reducir la prioridad cede CPU a otras tareas y puede ralentizar esta aplicación. Se revierte al salir de PULZEH.");
+                if centro.prioridad.is_none() && centro.eficiencia.is_none() {
+                    ui.label("Reducir la prioridad cede CPU a otras tareas y puede ralentizar esta aplicación. Se revierte al detectar que vuelves a usarla o al salir de PULZEH.");
                     if ui.button("Reducir prioridad de este proceso").clicked() {
                         let reloj = std::time::Instant::now();
                         match crate::sistema::rendimiento::Prioridad::reducir(
@@ -1624,7 +1676,7 @@ fn mostrar_pantalla_procesos(
                     }
                 }
                 if centro.eficiencia.is_none() {
-                    ui.label("Modo eficiencia (EcoQoS): Windows reduce la velocidad de ejecución de esta aplicación para ahorrar energía, sin cambiar su prioridad. Se restaura al salir de PULZEH.");
+                    ui.label("Modo eficiencia (EcoQoS): Windows reduce la velocidad de ejecución de esta aplicación para ahorrar energía, sin cambiar su prioridad. Se restaura al detectar que vuelves a usarla o al salir de PULZEH.");
                     if ui
                         .add_enabled(
                             centro.prioridad.is_none(),
@@ -1634,7 +1686,7 @@ fn mostrar_pantalla_procesos(
                         .clicked()
                     {
                         let reloj = std::time::Instant::now();
-                        match crate::sistema::rendimiento::Eficiencia::activar(
+                        match crate::sistema::rendimiento::Eficiencia::minimizada(
                             pid,
                             inicio,
                             p.nombre.to_string_lossy().into_owned(),
@@ -1656,7 +1708,11 @@ fn mostrar_pantalla_procesos(
                     }
                 }
             } else {
-                ui.label("El proceso ya terminó.");
+                if sistema.procesos.is_empty() {
+                    ui.weak("Esperando una lectura de procesos…");
+                } else {
+                    ui.label("El proceso ya terminó o cambió su identidad.");
+                }
             }
         });
     }
@@ -2172,7 +2228,7 @@ fn diagnostico(
 ) {
     mostrar_cabecera(
         ui,
-        "Preferencias y actividad",
+        "Ajustes",
         "Ajusta la frecuencia, las alertas y los informes de esta sesión.",
         None,
     );
@@ -2188,7 +2244,16 @@ fn diagnostico(
             ui.horizontal_wrapped(|ui| {
                 ui.label(titular("Apariencia", 17.));
                 for (claro, nombre) in [(false, "Oscuro"), (true, "Claro")] {
-                    ui.selectable_value(&mut c.claro, claro, nombre);
+                    if ui
+                        .selectable_label(!c.tema_windows && c.claro == claro, nombre)
+                        .clicked()
+                    {
+                        c.tema_windows = false;
+                        c.claro = claro;
+                    }
+                }
+                if ui.selectable_label(c.tema_windows, "Windows").clicked() {
+                    c.tema_windows = true;
                 }
                 ui.add_space(12.);
                 ui.checkbox(&mut c.reducir_movimiento, "Reducir movimiento")
@@ -2226,7 +2291,7 @@ fn diagnostico(
     if seccion == 1 {
         tarjeta(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(titular("Inicio de PULZEH y evolución de batería", 17.));
+                ui.label(titular("Arranque y evolución de batería", 17.));
                 ui.weak(match c.arranque_ms {
                     Some(ms) => format!("Primer fotograma a los {ms} ms del inicio del proceso"),
                     None => "Tiempo de arranque aún sin medir".into(),
@@ -2312,9 +2377,9 @@ fn diagnostico(
                     ui.colored_label(
                         super::estilos::color_memoria(),
                         format!(
-                            "PULZEH   {} de RAM  ·  {:.1}% CPU",
+                            concat!(env!("MARCA"), "   {} de RAM  ·  {:.1}% CPU"),
                             formatear_bytes(p.bytes),
-                            p.cpu / sistema.nucleos.len().max(1) as f32
+                            p.cpu / sistema.logicos() as f32
                         ),
                     );
                 }
@@ -2380,7 +2445,7 @@ fn diagnostico(
                 ui.label(format!(
                     "Mayor uso de CPU · {} · {:.1}%",
                     p.nombre.to_string_lossy(),
-                    p.cpu / sistema.nucleos.len().max(1) as f32
+                    p.cpu / sistema.logicos() as f32
                 ));
             }
         });
@@ -2418,7 +2483,7 @@ fn diagnostico(
         tarjeta(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(titular("Seguridad del equipo (solo lectura)", 19.));
-                ui.weak("PULZEH no desactiva Defender, firewall, UAC ni servicios");
+                ui.weak("La comprobación mantiene activos Defender, firewall, UAC y servicios");
             });
             ui.add_enabled_ui(c.asistente.tareas.seguridad_rx.is_none(), |ui| {
                 if ui.button("Consultar protecciones").clicked() {

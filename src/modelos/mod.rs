@@ -1,5 +1,10 @@
 #[derive(Default)]
 pub struct Centro {
+    pub revision_procesos: crate::sistema::motores::revision::RevisionProcesos,
+    pub modulos: crate::sistema::motores::inspeccion::Consulta,
+    pub diagnostico: crate::sistema::diagnostico::Diagnostico,
+    pub foto_ram: Option<crate::sistema::memoria::Instantanea>,
+    pub compromiso: Option<(u64, u64, u64)>,
     pub cerrar: Option<(u32, u64)>,
     pub utilidades: crate::sistema::utilidades::Utilidades,
     pub tabla: TablaProcesos,
@@ -31,11 +36,15 @@ pub struct Centro {
     pub alerta_ram: Alerta,
     pub orden: usize,
     pub inverso: bool,
+    pub modelo_cpu: String,
     pub gpu: String,
+    pub actividad_gpu: bool,
     pub firmware: Vec<(String, String)>,
     pub mensaje: String,
     pub ahorro: bool,
     pub claro: bool,
+    pub tema_windows: bool,
+    pub cpu_sostenida: std::collections::HashMap<(u32, u64), u8>,
     pub reducir_movimiento: bool,
     pub red_local: crate::sistema::conectividad::Local,
 
@@ -57,6 +66,7 @@ impl Centro {
     pub fn cargar() -> Self {
         let mut datos = Self {
             limite: 85,
+            tema_windows: true,
             ..Default::default()
         };
         datos.asistente.dias = 7;
@@ -76,6 +86,7 @@ impl Centro {
                     .and_then(|v| v.parse::<u8>().ok())
                     .unwrap_or(0),
             );
+            datos.tema_windows = campos.next() == Some("1");
         }
         datos.historial = crate::sistema::historial::Historial::cargar();
         datos
@@ -90,17 +101,109 @@ impl Centro {
         self.mensaje = match std::fs::write(
             Self::ruta(),
             format!(
-                "{} {} {} {} {}",
+                "{} {} {} {} {} {}",
                 self.limite,
                 u8::from(self.ahorro),
                 u8::from(self.claro),
                 u8::from(self.reducir_movimiento),
                 self.perfil.indice(),
+                u8::from(self.tema_windows),
             ),
         ) {
             Ok(()) => "Preferencias guardadas".into(),
             Err(e) => format!("No se pudo guardar: {e}"),
         };
+    }
+
+    fn revisar_ajustes(&mut self, s: &crate::sistema::muestreo::Lectura) {
+        let Some(pid) = self
+            .prioridad
+            .as_ref()
+            .map(|p| p.pid)
+            .or_else(|| self.eficiencia.as_ref().map(|p| p.pid))
+        else {
+            return;
+        };
+        if s.minimizadas.contains(&pid) {
+            return;
+        }
+        let ok = if let Some(p) = &self.prioridad {
+            p.finalizada() || p.restaurar()
+        } else {
+            self.eficiencia
+                .as_ref()
+                .is_some_and(|e| e.finalizada() || e.restaurar())
+        };
+        if ok {
+            self.prioridad = None;
+            self.eficiencia = None;
+            self.ajuste =
+                format!("Ajuste retirado del PID {pid}. Ya no se detecta una ventana minimizada.");
+            self.historial
+                .registrar("Fin del ajuste temporal", &self.ajuste, "", "", 0, false);
+        } else {
+            self.ajuste = format!(
+                "Windows no confirmó la restauración del PID {pid}. Se volverá a intentar."
+            );
+        }
+    }
+
+    pub fn evaluar_muestra(
+        &mut self,
+        s: &crate::sistema::muestreo::Lectura,
+        ahora: std::time::Instant,
+    ) {
+        self.revisar_ajustes(s);
+        self.asistente
+            .tareas
+            .seguir(ahora, s.disponible, &mut self.historial);
+        let ahora_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let apto = |p: &crate::sistema::muestreo::Proceso| {
+            crate::sistema::motores::candidato_cpu(
+                s.minimizadas.contains(&p.pid.as_u32()),
+                p.inicio,
+                p.cpu,
+                p.lectura == 0 && p.escritura == 0,
+                ahora_unix,
+            ) && crate::sistema::inicio::permitida("", &p.nombre.to_string_lossy())
+        };
+        let sostenida = &mut self.cpu_sostenida;
+        sostenida.retain(|(pid, inicio), _| {
+            s.minimizadas.contains(pid)
+                && s.procesos
+                    .get(&sysinfo::Pid::from_u32(*pid))
+                    .is_some_and(|p| p.inicio == *inicio && apto(p))
+        });
+        for p in s.procesos.values().filter(|p| apto(p)) {
+            let n = sostenida.entry((p.pid.as_u32(), p.inicio)).or_default();
+            *n = n.saturating_add(1);
+        }
+        if self.asistente.tareas.vigilancia.solicitada
+            && let Some(r) = self.asistente.actual
+        {
+            self.revision_procesos.medir(s, r.cantidad, sostenida);
+        }
+        let presion = crate::sistema::impulso::presion(s.total, s.disponible);
+        let t = &mut self.asistente.tareas;
+        if t.vigilancia.solicitada
+            && let Some(r) = self.asistente.actual.filter(|r| r.cantidad == 5)
+        {
+            t.vigilancia.solicitada = false;
+            self.revision_procesos.completar(r, s, self.limite);
+            t.vigilancia.resumen = if presion || r.ram >= 85. {
+                "Memoria bajo presión. Revisa los procesos antes de liberar RAM."
+            } else if r.libre.is_some_and(|b| b < 5_000_000_000) {
+                "Queda poco espacio. Revisa la limpieza antes de borrar archivos."
+            } else if r.cpu >= self.limite as f32 {
+                "CPU elevada. Revisa los procesos para identificar la carga."
+            } else {
+                "No se necesitan ajustes de memoria. No se modificó el equipo."
+            }
+            .into();
+        }
     }
 
     pub fn registrar(&mut self, cpu: f32, ram: f32) {

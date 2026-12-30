@@ -36,3 +36,7 @@ pub mod procesos;
 pub mod utilidades;
 
 pub mod velocidad;
+
+pub mod diagnostico;
+pub mod impulso;
+pub mod motores;

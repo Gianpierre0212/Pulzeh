@@ -32,6 +32,13 @@ pub struct Lectura {
     pub cpu: f32,
 }
 impl Lectura {
+    pub fn logicos(&self) -> usize {
+        if !self.nucleos.is_empty() {
+            return self.nucleos.len();
+        }
+        static TOTAL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        *TOTAL.get_or_init(|| std::thread::available_parallelism().map_or(1, usize::from))
+    }
     pub fn tomar(s: &System, procesos: &System) -> Self {
         let (usada, total, porcentaje) = memoria::leer(s);
         Self {
@@ -81,12 +88,14 @@ impl Lectura {
 pub struct Pedido {
     pub optimizar: bool,
     pub hardware: bool,
+    pub ver_nucleos: bool,
     pub disco: bool,
     pub procesos: bool,
     pub tcp: bool,
     pub trafico: bool,
 }
 pub struct Muestra {
+    pub compromiso: Option<(u64, u64, u64)>,
     pub datos: Lectura,
     pub red: red::EstadisticasRed,
     pub hora: Instant,
@@ -97,7 +106,7 @@ pub struct Monitor {
     pub recibir: mpsc::Receiver<Muestra>,
 }
 impl Monitor {
-    pub fn iniciar(ctx: eframe::egui::Context, mut sistema: System, mut redes: Networks) -> Self {
+    pub fn iniciar(ctx: egui::Context, mut sistema: System, mut redes: Networks) -> Self {
         // Capacidad acotada para no acumular trabajo al minimizar o suspender el equipo.
         let (pedir, cola) = mpsc::sync_channel::<Pedido>(1);
         let (enviar, recibir) = mpsc::sync_channel(1);
@@ -107,16 +116,20 @@ impl Monitor {
             let mut contador = super::conectividad::Contador::default();
             // Los volúmenes se refrescan reutilizando la lista y solo cuando la
             // interfaz lo pide (como máximo cada 10 s en Hardware o Almacenamiento).
-            let mut discos = Disks::new_with_refreshed_list();
+            let mut tiempos = cpu::Tiempos::leer();
+            let mut nucleos = false;
             while let Ok(pedido) = cola.recv() {
-                if pedido.disco {
-                    discos.refresh(true);
-                }
-                let discos = pedido
-                    .disco
-                    .then(|| std::mem::replace(&mut discos, Disks::new()));
-                if pedido.hardware {
-                    sistema.refresh_cpu_frequency();
+                let discos = pedido.disco.then(Disks::new_with_refreshed_list);
+                let nucleos_listos = pedido.ver_nucleos && nucleos;
+                if pedido.ver_nucleos {
+                    if !nucleos || pedido.hardware {
+                        sistema.refresh_cpu_frequency();
+                    }
+                    sistema.refresh_cpu_usage();
+                    nucleos = true;
+                } else if nucleos {
+                    sistema = System::new();
+                    nucleos = false;
                 }
                 if pedido.procesos {
                     procesos.refresh_processes_specifics(
@@ -132,7 +145,15 @@ impl Monitor {
                     procesos = System::new();
                 }
                 con_procesos = pedido.procesos;
-                cpu::actualizar(&mut sistema);
+                let nuevos = cpu::Tiempos::leer();
+                let uso = tiempos
+                    .zip(nuevos)
+                    .and_then(|(a, b)| a.uso(b))
+                    .unwrap_or_else(|| {
+                        sistema.refresh_cpu_usage();
+                        sistema.global_cpu_usage()
+                    });
+                tiempos = nuevos;
                 memoria::actualizar(&mut sistema);
                 red::actualizar(&mut redes);
                 let hora = Instant::now();
@@ -150,8 +171,14 @@ impl Monitor {
                 }
                 if enviar
                     .send(Muestra {
+                        compromiso: super::memoria::compromiso(),
                         datos: {
                             let mut datos = Lectura::tomar(&sistema, &procesos);
+                            datos.cpu = uso;
+                            // El primer contador PDH todavía no tiene intervalo.
+                            if !nucleos_listos {
+                                datos.nucleos.clear();
+                            }
                             if pedido.optimizar {
                                 datos.minimizadas = super::mantenimiento::minimizadas();
                             }

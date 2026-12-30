@@ -39,6 +39,7 @@ foreach ($fase in 'Inicio','Hardware','Rendimiento','Procesos','Cambios','Minimi
         MaxSYS = $maxSistema
         RAM_MB = [math]::Round(($filas | Measure-Object Residente -Average).Average, 2)
         Privada_MB = [math]::Round(($filas | Measure-Object Privada -Average).Average, 2)
+        MaxResidente_MB = ($filas | Measure-Object Residente -Maximum).Maximum
         HilosMax = ($filas | Measure-Object Hilos -Maximum).Maximum
         HandlesMax = ($filas | Measure-Object Handles -Maximum).Maximum
     }

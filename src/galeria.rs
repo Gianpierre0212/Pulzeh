@@ -1,6 +1,6 @@
 //! Capturas locales de desarrollo. Solo guarda el contenido de la propia ventana.
 use crate::modelos::{Centro, Vista};
-use eframe::{egui, icon_data::IconDataExt};
+
 use std::time::{Duration, Instant};
 pub struct Galeria {
     paso: usize,
@@ -34,7 +34,7 @@ impl Galeria {
         ];
         let i = self.paso;
         let n = vistas.len();
-        if i >= n * 2 + 2 {
+        if i >= n * 2 + 6 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
@@ -48,14 +48,26 @@ impl Galeria {
         c.seccion_internet = if i == 14 { 1 } else { 0 };
         *v = vista;
         let claro = i % 2 == 1;
+        c.tema_windows = false;
         c.claro = claro;
-        if !self.pedido && self.desde.elapsed().as_millis() < 180 {
+        if !self.pedido {
             let tam = if i >= 2 * n {
-                egui::vec2(1024., 620.)
+                let (w, h, escala) = [
+                    (1024., 600., 1.),
+                    (1280., 720., 1.25),
+                    (1366., 768., 1.),
+                    (1600., 900., 1.5),
+                    (1920., 1080., 1.5),
+                    (2560., 1440., 2.),
+                ][i - 2 * n];
+                ctx.set_pixels_per_point(escala);
+                egui::vec2(w, h)
             } else {
-                egui::vec2(1260., 760.)
+                egui::vec2(1260., 760.) * ctx.native_pixels_per_point().unwrap_or(1.)
             };
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(tam));
+            if (ctx.content_rect().size() * ctx.pixels_per_point() - tam).length() > 1. {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(tam));
+            }
         }
         if self.pedido {
             let captura = ctx.input(|e| {
@@ -68,16 +80,15 @@ impl Galeria {
                 })
             });
             if let Some(im) = captura {
-                let icono = egui::IconData {
-                    width: im.width() as u32,
-                    height: im.height() as u32,
-                    rgba: im.pixels.iter().flat_map(|v| v.to_array()).collect(),
-                };
-                let dir = std::path::Path::new("target/galeria");
+                let pixeles: Vec<u8> = im.pixels.iter().flat_map(|v| v.to_array()).collect();
+                let dir = std::path::Path::new("target/galeria-nativa");
                 std::fs::create_dir_all(dir).unwrap();
-                std::fs::write(
+                image::save_buffer(
                     dir.join(format!("vista-{i:02}.png")),
-                    icono.to_png_bytes().unwrap(),
+                    &pixeles,
+                    im.width() as u32,
+                    im.height() as u32,
+                    image::ColorType::Rgba8,
                 )
                 .unwrap();
                 self.paso += 1;
@@ -85,10 +96,10 @@ impl Galeria {
                 self.pedido = false;
             }
         } else if self.desde.elapsed()
-            >= Duration::from_millis(if vista == Inicio || vista == Optimizar {
-                5500
+            >= Duration::from_millis(if matches!(i, 0 | 9 | 3 | 12 | 11 | 1 | 10) {
+                6500
             } else {
-                1600
+                1500
             })
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));

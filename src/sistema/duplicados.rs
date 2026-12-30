@@ -152,6 +152,9 @@ fn leer_bloque<R: Read>(r: &mut R, destino: &mut [u8]) -> Option<usize> {
 /// Escanea `raiz` de forma acotada y devuelve los grupos de archivos idénticos.
 pub fn buscar(raiz: &Path, cancelar: &AtomicBool) -> Result<InformeDuplicados, String> {
     let inicio = Instant::now();
+    if !super::mantenimiento::directorio_local(raiz) {
+        return Err("Carpeta no verificable".into());
+    }
     let meta_raiz = fs::symlink_metadata(raiz).map_err(|_| "Carpeta no disponible".to_owned())?;
     if !meta_raiz.is_dir() || !local(&meta_raiz) {
         return Err("La carpeta no es local o es un enlace.".into());
@@ -300,7 +303,7 @@ pub fn buscar(raiz: &Path, cancelar: &AtomicBool) -> Result<InformeDuplicados, S
 pub fn quitar(raiz: &Path, conservar: &Path, quitar: &Path, tamano: u64) -> Result<(), String> {
     use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::*};
-    if !matches!(raiz.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
+    if !super::mantenimiento::directorio_local(raiz)
         || !fs::symlink_metadata(raiz).is_ok_and(|m| local(&m) && m.is_dir())
     {
         return Err("Carpeta no local o modificada".into());

@@ -5,18 +5,11 @@ use crate::{
     modelos::{Centro, Vista},
     sistema::red::EstadisticasRed,
 };
-use eframe::egui::{self, Color32, RichText, Stroke, Ui, vec2};
+use egui::{self, Color32, RichText, Stroke, Ui, vec2};
 
 pub(super) fn titular(t: impl Into<String>, tam: f32) -> RichText {
-    static FUENTE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let texto = RichText::new(t).size(tam);
-    if *FUENTE.get_or_init(|| {
-        std::env::var_os("WINDIR").is_some_and(|p| {
-            std::path::PathBuf::from(p)
-                .join("Fonts/segoeuib.ttf")
-                .is_file()
-        })
-    }) {
+    if titular_disponible() {
         texto.family(egui::FontFamily::Name("Titular".into()))
     } else {
         texto.strong()
@@ -38,9 +31,15 @@ pub(super) fn accion_color(ui: &mut Ui, t: &str, color: Color32) -> bool {
 
 fn abrir(ui: &mut Ui, t: &str, opcion: &str, mensaje: &mut String) {
     if ui.button(t).clicked() {
-        *mensaje = match std::process::Command::new("explorer.exe")
-            .arg(format!("ms-settings:{opcion}"))
-            .spawn()
+        let Some(windows) = std::env::var_os("SystemRoot") else {
+            *mensaje = "Windows no disponible".into();
+            return;
+        };
+        *mensaje = match std::process::Command::new(
+            std::path::PathBuf::from(windows).join("explorer.exe"),
+        )
+        .arg(format!("ms-settings:{opcion}"))
+        .spawn()
         {
             Ok(_) => "Se solicitó abrir Configuración de Windows".into(),
             Err(_) => "No se pudo abrir Configuración".into(),
@@ -91,93 +90,205 @@ fn portada(
     let libre = crate::sistema::asistente::espacio_libre(discos);
     let ocupado = super::optimizacion::ocupado(&c.asistente.tareas);
     ui.horizontal(|ui| {
-        ui.label(titular("Resumen", 29.));
+        ui.label(titular("Mi equipo", 29.));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .button(if c.claro { "Tema oscuro" } else { "Tema claro" })
-                .clicked()
-            {
-                c.claro = !c.claro;
-            }
-            ui.weak(c.perfil.nombre());
+            ui.label(
+                titular(
+                    format!(
+                        "●   En vivo   ·   {} s",
+                        c.perfil.intervalo_segundos(c.ahorro)
+                    ),
+                    13.,
+                )
+                .color(color_memoria()),
+            );
+            ui.weak(&c.ultima);
         });
     });
-    ui.add_space(6.);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 166.), egui::Sense::hover());
+    ui.add_space(9.);
+    let titulo = if ocupado {
+        "Mantenimiento en curso".into()
+    } else if revisando {
+        format!("Analizando el equipo   {n}/5")
+    } else if cpu.is_empty() {
+        "Iniciando el monitor".into()
+    } else if alerta {
+        "Uso elevado de recursos".into()
+    } else if s.porcentaje >= c.limite as f32 || s.cpu >= c.limite as f32 {
+        "Comprobando la carga".into()
+    } else if libre.is_some_and(|v| v < 5_000_000_000) {
+        "Poco espacio en disco".into()
+    } else {
+        if c.diagnostico.aviso.is_some() {
+            "Revisión sugerida"
+        } else {
+            "Sin alertas activas"
+        }
+        .into()
+    };
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 184.), egui::Sense::hover());
     if ui.is_rect_visible(r) {
-        panorama::paisaje(ui, r);
-        let p = ui.painter_at(r);
-        let blanco = Color32::WHITE;
-        let suave = Color32::from_rgb(211, 222, 249);
-        let menta = Color32::from_rgb(135, 249, 220);
-        let x = r.left() + ESPACIO_6;
-        let etiqueta = if ocupado {
-            "MANTENIMIENTO"
-        } else if revisando {
-            "DIAGNÓSTICO"
-        } else {
-            "ESTADO DEL SISTEMA"
-        };
-        p.text(
-            egui::pos2(x, r.top() + 24.),
-            egui::Align2::LEFT_CENTER,
-            etiqueta,
-            egui::FontId::proportional(11.5),
-            menta,
+        panorama::medidor(ui, r, ram.back().copied(), s.disponible);
+        let zona = egui::Rect::from_min_max(r.min + vec2(ESPACIO_6, 16.), r.max - vec2(209., 8.));
+        let mut zona = ui.new_child(egui::UiBuilder::new().id_salt("impulso").max_rect(zona));
+        let ui = &mut zona;
+        ui.spacing_mut().item_spacing.y = 3.;
+        ui.label(
+            titular("ESTADO DEL SISTEMA", 11.5)
+                .extra_letter_spacing(1.4)
+                .color(Color32::from_rgb(171, 196, 255)),
         );
-        let titulo = if ocupado {
-            "Tarea en curso".into()
-        } else if revisando {
-            format!("Midiendo el equipo   {n}/5")
-        } else if cpu.is_empty() {
-            "Iniciando monitor".into()
-        } else if alerta {
-            "Uso elevado".into()
-        } else if libre.is_some_and(|b| b < 5_000_000_000) {
-            "Poco espacio libre".into()
-        } else {
-            "Sin alertas activas".into()
-        };
-        let zona =
-            egui::Rect::from_min_size(egui::pos2(x, r.top() + 34.), vec2(r.width() * 0.45, 120.));
-        // Este contenido ya tiene reservado el rectángulo completo de la ilustración.
-        let mut interior =
-            ui.new_child(egui::UiBuilder::new().id_salt("diagnostico").max_rect(zona));
-        {
-            let ui = &mut interior;
-            ui.spacing_mut().item_spacing.y = 3.;
-            ui.label(titular(titulo, if r.width() < 900. { 25. } else { 29. }).color(blanco));
-            ui.label(
-                RichText::new(if ocupado {
-                    "Consulta el progreso de cada acción.".to_string()
-                } else if let Some(b) = libre {
-                    format!(
-                        "{} libres en disco   /   {} de RAM disponible",
-                        formatear_bytes(b),
-                        formatear_bytes(s.disponible)
+        ui.label(titular(titulo, if r.width() < 720. { 22. } else { 28. }).color(Color32::WHITE));
+        ui.label(
+            RichText::new("Revisa CPU, memoria, disco y red local.")
+                .size(14.)
+                .color(Color32::from_rgb(221, 228, 255)),
+        );
+        ui.add_space(10.);
+        if ui
+            .add_enabled(
+                !ocupado && !revisando && c.revision_procesos.guardando.is_none(),
+                egui::Button::new(
+                    titular(
+                        if revisando {
+                            "Analizando…"
+                        } else {
+                            "Analizar ahora   →"
+                        },
+                        15.,
                     )
-                } else {
-                    "Diagnóstico de procesador, memoria y espacio.".to_string()
-                })
-                .size(13.)
-                .color(suave),
-            );
-            ui.add_space(7.);
-            let boton = "Optimizar";
-            if ui
-                .add(
-                    egui::Button::new(
-                        titular(format!("{boton}    →"), 14.).color(Color32::from_rgb(8, 33, 38)),
-                    )
-                    .fill(menta)
-                    .corner_radius(18)
-                    .min_size(vec2(155., 35.)),
+                    .color(Color32::from_rgb(23, 34, 85)),
                 )
+                .min_size(vec2(180., 40.))
+                .fill(Color32::from_rgb(229, 236, 255))
+                .corner_radius(10),
+            )
+            .on_hover_text("Cinco muestras locales. No se modifican procesos.")
+            .clicked()
+        {
+            c.asistente.empezar();
+            let t = &mut c.asistente.tareas;
+            t.vigilancia.solicitada = true;
+            t.vigilancia.resumen.clear();
+            t.resultado_impulso.clear();
+        }
+    }
+    if let Some((texto, vista)) = &c.diagnostico.aviso {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .small_button(match vista {
+                    Vista::Espacio => "Ver almacenamiento",
+                    Vista::Internet => "Examinar red",
+                    _ => "Ver procesos",
+                })
                 .clicked()
             {
-                destino = Some(Vista::Optimizar);
+                destino = Some(*vista);
             }
-        }
+            ui.label(texto);
+        });
+    }
+    if !c.asistente.tareas.vigilancia.resumen.is_empty() {
+        ui.add_space(4.);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(titular(&c.asistente.tareas.vigilancia.resumen, 14.).color(color_acento()));
+            if c.revision_procesos.guardando.is_none() && ui.small_button("Descartar").clicked() {
+                c.asistente.tareas.vigilancia.resumen.clear();
+            }
+        });
+    }
+    if let Some(r) = revision.filter(|_| !c.asistente.tareas.vigilancia.resumen.is_empty()) {
+        tarjeta(ui, |ui| {
+            c.revision_procesos.recibir(ui);
+            for texto in c
+                .revision_procesos
+                .informe
+                .iter()
+                .filter(|s| s.starts_with("CPU media"))
+            {
+                ui.weak(texto);
+            }
+            ui.collapsing("Memoria, arranque y Windows", |ui| {
+                for texto in c
+                    .revision_procesos
+                    .informe
+                    .iter()
+                    .filter(|s| !s.starts_with("CPU media"))
+                {
+                    ui.weak(texto);
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for &(texto, vista) in &c.revision_procesos.consejos {
+                    if ui.link(texto).clicked() {
+                        destino = Some(vista);
+                    }
+                }
+            });
+            c.revision_procesos.exportar(ui);
+            ui.collapsing("Procesos destacados en la revisión",|ui|{
+            if c.revision_procesos.destacados.is_empty() {
+                ui.weak("Sin datos comparables de procesos durante las cinco lecturas.");
+            } else {
+                ui.weak("Hasta cinco procesos por recurso en cuatro intervalos. La E/S incluye operaciones ajenas al disco.");
+                for h in &c.revision_procesos.destacados {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(&h.detalle);
+                        if ui
+                            .push_id(&h.detalle, |ui| {
+                                ui.link(format!("{} · PID {}", h.nombre, h.proceso.0))
+                            })
+                            .inner
+                            .clicked()
+                        {
+                            c.seleccionado = Some(h.proceso);
+                            c.enfocar_detalle = true;
+                            destino = Some(Vista::Procesos);
+                        }
+                    });
+                }
+            }
+            });
+            let enlace = if red.interfaces == 0 {
+                "Sin datos de interfaces".to_string()
+            } else if red.resumen_fisico_confirmado {
+                format!(
+                    "{} interfaces físicas activas",
+                    red.interfaces_fisicas_activas
+                )
+            } else {
+                format!("{} interfaces visibles", red.interfaces)
+            };
+            ui.weak(format!(
+                "Red local actual · {enlace} · ↓ {}   ↑ {}",
+                formatear_velocidad_red(red.descarga_bytes_segundo),
+                formatear_velocidad_red(red.subida_bytes_segundo)
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if c.revision_procesos.candidatas > 0
+                    && ui.button("Revisar eficiencia de CPU").clicked()
+                {
+                    destino = Some(Vista::Optimizar);
+                }
+                if r.libre.is_some_and(|libre| libre < 5_000_000_000)
+                    && ui.button("Revisar archivos").clicked()
+                {
+                    c.asistente.herramienta = Some(3);
+                }
+                if ui.button("Diagnóstico de red").clicked() {
+                    c.seccion_internet = 1;
+                    destino = Some(Vista::Internet);
+                }
+            });
+        });
+    }
+    if ocupado
+        || !c.asistente.tareas.resultado_impulso.is_empty()
+        || !c.asistente.tareas.diagnostico.is_empty()
+        || !c.asistente.tareas.informe.is_empty()
+    {
+        ui.add_space(8.);
+        super::optimizacion::resultado(ui, &mut c.asistente.tareas);
     }
     ui.add_space(ESPACIO_3);
     let colores = [
@@ -202,13 +313,22 @@ fn portada(
                 tarjeta(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 6.;
                     for (i, (nombre, icono, dato)) in series.into_iter().enumerate() {
-                        let valor = dato.map_or("Sin lectura".into(), |v| {
-                            if i == 3 {
-                                formatear_velocidad_red(v as f64)
-                            } else {
-                                format!("{v:.1}%")
-                            }
-                        });
+                        let valor = dato.map_or_else(
+                            || {
+                                if i == 2 && c.recurso_grafico != 2 {
+                                    "Consultar".into()
+                                } else {
+                                    "Sin lectura".into()
+                                }
+                            },
+                            |v| {
+                                if i == 3 {
+                                    formatear_velocidad_red(v as f64)
+                                } else {
+                                    format!("{v:.1}%")
+                                }
+                            },
+                        );
                         if panorama::fila(
                             ui,
                             icono,
@@ -267,7 +387,7 @@ fn portada(
                     "Media {:.1}% en 5 muestras (umbral {}%). Comprueba qué procesos consumen CPU antes de cambiar prioridades.",
                     r.cpu, c.limite
                 ),
-                "Revisar en Optimizar",
+                "Ver procesos",
             ));
         }
         if r.libre.is_some_and(|b| b < 5_000_000_000) {
@@ -281,18 +401,8 @@ fn portada(
                 "Abrir Almacenamiento",
             ));
         }
-    } else if revisando {
-        hallazgos.push((
-            1,
-            "Revisión en curso",
-            format!(
-                "Muestras {} de 5. El diagnóstico se completa cuando termine la revisión.",
-                n
-            ),
-            "Ver progreso",
-        ));
     }
-    if red.interfaces == 0 {
+    if red.interfaces == 0 && !cpu.is_empty() {
         hallazgos.push((
             2,
             "Red sin interfaces",
@@ -313,6 +423,7 @@ fn portada(
                         destino = Some(match *accion_txt {
                             "Abrir Almacenamiento" => Vista::Espacio,
                             "Abrir Internet" => Vista::Internet,
+                            "Ver procesos" => Vista::Procesos,
                             _ => Vista::Optimizar,
                         });
                     }
@@ -364,7 +475,11 @@ pub(super) fn inicio(
         (
             1,
             "Liberar RAM",
-            "Apps minimizadas",
+            if a.tareas.vigilancia.en_pausa() {
+                "En pausa · 5 min"
+            } else {
+                "Si hay presión"
+            },
             Icono::Memoria,
             color_herramienta(1),
         ),
@@ -377,7 +492,7 @@ pub(super) fn inicio(
         ),
         (
             2,
-            "Vaciar DNS",
+            "Probar red",
             "Prueba externa",
             Icono::Red,
             color_herramienta(2),
@@ -446,22 +561,27 @@ pub(super) fn inicio(
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(match id {
                     1 => super::optimizacion::RAM,
-                    2 => super::optimizacion::DNS,
+                    2 => "Consulta www.microsoft.com y 1.1.1.1. No cambia la configuración.",
                     _ => nota,
                 })
                 .clicked()
                 || teclado
             {
                 match id {
-                    1 => a.tareas.automatico(),
-                    2 => a.tareas.conexion(true),
+                    1 if !a.tareas.vigilancia.en_pausa() => a.tareas.liberar_inactivas(),
+                    1 => {
+                        a.tareas.resultado_impulso =
+                            "Espera cinco minutos entre intentos para evitar recargas repetidas."
+                                .into()
+                    }
+                    2 => abrir_panel = Some(2),
                     _ => abrir_panel = Some(id),
                 }
             }
         }
     });
     ui.add_space(10.);
-    super::optimizacion::resultado(ui, &mut a.tareas);
+
     let temas = [
         "Velocidad",
         "Memoria",
@@ -471,7 +591,13 @@ pub(super) fn inicio(
         "Resumen",
         "Temperatura",
     ];
-    if let Some(tema) = asistente(ui, a, cpu, ram, c.limite, red, s, c.bateria.as_ref()) {
+    if let Some(tema) = egui::CollapsingHeader::new(titular("Consultar al asistente local", 15.))
+        .show(ui, |ui| {
+            asistente(ui, a, cpu, ram, c.limite, red, s, c.bateria.as_ref())
+        })
+        .body_returned
+        .flatten()
+    {
         abrir_panel = Some(tema);
     }
     if let Some(id) = abrir_panel {
@@ -596,6 +722,7 @@ pub(super) fn contenido_herramienta(
                     .values()
                     .filter(|p| {
                         p.bytes > 0
+                            && s.minimizadas.contains(&p.pid.as_u32())
                             && p.inicio > 0
                             && !matches!(
                                 p.nombre.to_string_lossy().to_ascii_lowercase().as_str(),
@@ -707,7 +834,8 @@ pub(super) fn contenido_herramienta(
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                ui.label(format!("Se ajustarán · {nombres}"));
+                ui.label(format!("Se revisarán · {nombres}"));
+                ui.weak("Hasta dos aplicaciones inactivas y minimizadas, solo si falta memoria. Se vuelve a comprobar la actividad al aplicar.");
             }
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!t.seleccion.is_empty(), |ui| {
@@ -738,7 +866,7 @@ pub(super) fn contenido_herramienta(
             }
         }
         0 => {
-            let n = s.nucleos.len().max(1) as f32;
+            let n = s.logicos() as f32;
             if let Some(p) = s
                 .procesos
                 .values()
@@ -791,17 +919,8 @@ pub(super) fn contenido_herramienta(
                         .saturating_add(interfaz.errores_enviados)
                 ));
             }
-            ui.label("Si una página dejó de cargar, puedes descartar direcciones en caché. Se mide la resolución DNS y la conexión TCP a www.microsoft.com, más una prueba ICMP real a 1.1.1.1 (puede estar bloqueada). Esto no aumenta el ancho de banda.");
             ui.add_enabled_ui(a.tareas.red.is_none(), |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Solo probar").clicked() {
-                        a.tareas.conexion(false);
-                    }
-                    if accion(ui, "Vaciar DNS y verificar") {
-                        a.tareas.conexion(true);
-                    }
-                });
-                ui.add_space(2.);
+                super::optimizacion::comprobar_dns(ui, &mut a.tareas);
             });
             if a.tareas.red.is_some() {
                 ui.spinner();
@@ -975,7 +1094,13 @@ fn aplicar_ram(t: &mut Tareas, p: &crate::sistema::muestreo::Proceso) {
     if t.impulso.is_none() {
         t.seleccion = vec![(p.pid.as_u32(), p.inicio)];
         t.impulsar();
-        t.memoria = "Midiendo el cambio de memoria…".into();
+        t.memoria = if t.impulso.is_some() {
+            "Midiendo el cambio de memoria…".into()
+        } else if t.borrando.is_some() {
+            "Espera a que termine la limpieza.".into()
+        } else {
+            t.resultado_impulso.clone()
+        };
     }
 }
 
@@ -987,7 +1112,11 @@ pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo:
         ui.label(titular(nombre.as_ref(), 15.));
         ui.weak(format!("PID {pid}"));
         ui.colored_label(color_memoria(), formatear_bytes(p.bytes));
-        if ui.button("Optimizar RAM").clicked() {
+        if ui
+            .button("Optimizar RAM")
+            .on_hover_text("Minimiza la aplicación antes de aplicar el ajuste.")
+            .clicked()
+        {
             t.objetivo = Some((pid, inicio));
             t.memoria.clear();
         }
@@ -997,7 +1126,7 @@ pub(super) fn memoria(ui: &mut Ui, t: &mut Tareas, p: &crate::sistema::muestreo:
         .is_some_and(|v| v.0 == pid && v.1 == inicio)
         && t.memoria.is_empty()
     {
-        ui.label("Windows intentará retirar páginas de la RAM de esta aplicación. Puede ralentizarla temporalmente y la memoria puede volver a ocuparse.");
+        ui.label("Se comprobará que falta RAM y que la aplicación sigue minimizada e inactiva. El recorte puede ralentizarla al volver a usarla y la memoria puede volver a ocuparse.");
         ui.horizontal(|ui| {
             if accion_color(ui, "Aplicar a este PID", color_memoria()) {
                 aplicar_ram(t, p);
@@ -1090,7 +1219,14 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
         return;
     }
     if a.escaneo.is_some() {
-        ui.label("Revisando archivos temporales…");
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Revisando archivos temporales…");
+            if ui.button("Detener análisis").clicked() {
+                a.cancelar_escaneo
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
         return;
     }
     {
@@ -1108,29 +1244,50 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
         }
     }
     let Some(datos) = &mut a.temporales else {
+        ui.weak("Usa Volver a analizar para obtener una lista actualizada.");
         return;
     };
     ui.label(titular(
         format!(
-            "{} · {} archivos para revisar",
+            "{} · {} {} para revisar",
             formatear_bytes(datos.bytes),
-            datos.archivos
+            datos.archivos,
+            if datos.archivos == 1 {
+                "archivo"
+            } else {
+                "archivos"
+            }
         ),
         17.,
     ));
-    ui.weak(format!("Perfil y temporales de Windows · {} omitidos · {}. Revisa cada selección. Un archivo antiguo puede seguir siendo útil.",datos.omitidos,if datos.parcial{"Análisis parcial"}else{"Análisis terminado"}));
+    let omitidos = datos.sin_acceso + datos.protegidos + datos.sin_identidad;
+    ui.weak(format!(
+        "{} · {} ubicaciones disponibles · {omitidos} omitidos por protección o acceso.",
+        if datos.parcial {
+            "Análisis parcial"
+        } else {
+            "Análisis terminado"
+        },
+        datos.origenes
+    ));
+    ui.collapsing("Qué se excluyó del análisis", |ui| {
+        ui.label(format!("{} sin acceso o fecha válida · {} protegidos, enlaces o sin conexión · {} sin identidad única",
+            datos.sin_acceso, datos.protegidos, datos.sin_identidad));
+        ui.label(format!("{} demasiado recientes · {} archivos sin regla de limpieza", datos.recientes, datos.sin_regla));
+        ui.weak("En Temp solo se incluyen archivos TMP, TEMP, CACHE, LOG, ETL y DMP. Los instaladores y los tipos desconocidos quedan fuera.");
+    });
     if datos.lista.is_empty() {
         return;
     }
     use crate::sistema::mantenimiento::CATEGORIAS;
     ui.horizontal_wrapped(|ui| {
         if ui
-            .button("Solo cachés")
-            .on_hover_text("DirectX, miniaturas, Edge, Chrome, Brave y NVIDIA")
+            .button("Recomendadas · solo cachés")
+            .on_hover_text("Cachés compatibles de navegadores, aplicaciones, gráficos y miniaturas. Los registros y temporales requieren selección manual.")
             .clicked()
         {
             for v in &mut datos.lista {
-                v.elegido = matches!(v.categoria(), 5 | 7 | 8 | 9 | 10 | 12);
+                v.elegido = crate::sistema::mantenimiento::recomendada(v.categoria());
             }
         }
         if ui.button("Desmarcar todo").clicked() {
@@ -1146,7 +1303,13 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
         grupo.1 += usize::from(archivo.elegido);
         grupo.2 += archivo.bytes;
     }
-    ui.weak("Cierra el navegador antes de limpiar su caché. Solo se revisa el perfil Default. Windows exige aquí un mínimo de 7 días. Los informes pueden servir para diagnóstico.");
+    ui.weak("Cierra las aplicaciones antes de limpiar sus cachés. Se omiten las que se detecten abiertas al empezar. Se reconocen perfiles Default y Profile N de Chromium y cachés compatibles de Firefox. Los temporales de Windows exigen aquí 7 días como mínimo.");
+    ui.collapsing("Riesgo de cada categoría", |ui| {
+        ui.label("Cachés gráficas y miniaturas · se regeneran. El primer arranque puede ser más lento.");
+        ui.label("Navegadores y aplicaciones · algunos recursos se descargarán de nuevo. No se seleccionan contraseñas, cookies ni perfiles completos.");
+        ui.label("Registros, informes y volcados · útiles para investigar fallos. Consérvalos si hay un problema pendiente.");
+        ui.label("Temporales · revisa cada ruta. La antigüedad no garantiza que el archivo sea prescindible.");
+    });
     for (i, nombre) in CATEGORIAS.iter().enumerate() {
         let (total, marcados, tamano) = grupos[i];
         if total == 0 {
@@ -1181,6 +1344,21 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
                         ui.weak(format!("{marcados} de {total} seleccionados"));
                     });
                 });
+                ui.weak(match i + 1 {
+                    2..=4 | 6 => {
+                        "Revisión manual · Se pierde información útil para diagnosticar fallos."
+                    }
+                    1 | 11 => {
+                        "Precaución · Comprueba las rutas y que no haya instalaciones en curso."
+                    }
+                    5 | 12 | 14 => {
+                        "Caché regenerable · Los juegos podrían recompilar sombreadores."
+                    }
+                    8..=10 | 13 | 18..=21 => {
+                        "Caché web · Las páginas volverán a descargar recursos."
+                    }
+                    _ => "Riesgo bajo · Los archivos de caché pueden volver a generarse.",
+                });
             });
     }
     let cantidad = datos.lista.iter().filter(|v| v.elegido).count();
@@ -1190,6 +1368,10 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
         .filter(|v| v.elegido)
         .map(|v| v.bytes)
         .sum();
+    if cantidad > 0 && t.impulso.is_some() {
+        ui.weak("Espera a que finalice el ajuste de memoria antes de borrar.");
+        return;
+    }
     if cantidad > 0 {
         ui.colored_label(
             color_ambar(),
@@ -1198,7 +1380,8 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
         if accion_color(
             ui,
             &format!(
-                "Eliminar definitivamente · {cantidad} archivos · {}",
+                "Eliminar definitivamente · {cantidad} {} · {}",
+                if cantidad == 1 { "archivo" } else { "archivos" },
                 formatear_bytes(bytes)
             ),
             color_coral(),
@@ -1280,6 +1463,12 @@ pub(super) fn disco(ui: &mut Ui, a: &mut Asistente) {
             ui.push_id(i, |ui| {
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut v.elegido, formatear_bytes(v.bytes));
+                    let unix = (v.fecha / 10_000_000).saturating_sub(11_644_473_600);
+                    let ahora = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+                    ui.weak(format!("{} días", ahora.saturating_sub(unix) / 86400));
                     ui.add(egui::Label::new(v.ruta.display().to_string()).truncate())
                         .on_hover_text(v.ruta.display().to_string());
                 });
@@ -1340,7 +1529,7 @@ fn asistente(
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.;
-                ui.label(titular("Asistente de PULZEH", 19.));
+                ui.label(titular("Asistente local", 19.));
                 ui.label(
                     RichText::new("Describe un síntoma o elige una consulta rápida.")
                         .size(14.)
@@ -1567,7 +1756,7 @@ fn evidencia(
         }
         lineas.push(linea);
     }
-    let nucleos = s.nucleos.len().max(1) as f32;
+    let nucleos = s.logicos() as f32;
     let propio = std::process::id();
     let utiles = || {
         s.procesos
@@ -1881,6 +2070,77 @@ mod pruebas {
             porcentaje: 50.,
             cpu: 10.,
         }
+    }
+
+    #[test]
+    fn pulsar_optimizar_mide_cinco_veces_y_no_recorta_sin_presion() {
+        let ctx = egui::Context::default();
+        crate::interfaz::estilos::cargar_fuente_sistema(&ctx);
+        crate::interfaz::estilos::aplicar(&ctx, false);
+        let s = lectura(vec![]);
+        let red = crate::sistema::red::leer(&sysinfo::Networks::new());
+        let discos = sysinfo::Disks::new();
+        let mut c = Centro {
+            limite: 85,
+            ..Default::default()
+        };
+        let cpu = [10.; 5].into();
+        let ram = [50.; 5].into();
+        let mut posicion = None;
+        for paso in 0..3 {
+            let mut raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(1000., 700.),
+                )),
+                ..Default::default()
+            };
+            if let Some(pos) = posicion {
+                raw.events.push(egui::Event::PointerMoved(pos));
+                raw.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: paso == 1,
+                    modifiers: Default::default(),
+                });
+            }
+            let salida = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    assert!(portada(ui, &mut c, &cpu, &ram, &red, &s, &discos).is_none());
+                });
+            });
+            if paso == 0 {
+                posicion = salida.shapes.iter().find_map(|forma| match &forma.shape {
+                    egui::Shape::Text(t) if t.galley.text().contains("Analizar ahora") => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                });
+                assert!(posicion.is_some());
+            }
+        }
+        assert!(c.asistente.tareas.vigilancia.solicitada);
+        for paso in 1..=5 {
+            c.asistente.medir(s.cpu, s.porcentaje, &discos);
+            c.evaluar_muestra(&s, std::time::Instant::now());
+            assert_eq!(c.asistente.tareas.vigilancia.solicitada, paso < 5);
+        }
+        assert!(
+            c.asistente
+                .tareas
+                .vigilancia
+                .resumen
+                .contains("No se necesitan")
+        );
+        assert!(c.asistente.tareas.impulso.is_none());
+        c.asistente.empezar();
+        c.asistente.tareas.vigilancia.solicitada = true;
+        for _ in 0..5 {
+            c.asistente.medir(88., 98., &discos);
+            c.evaluar_muestra(&s, std::time::Instant::now());
+        }
+        assert!(c.asistente.tareas.vigilancia.resumen.contains("presión"));
+        assert!(c.asistente.tareas.impulso.is_none());
     }
 
     #[test]

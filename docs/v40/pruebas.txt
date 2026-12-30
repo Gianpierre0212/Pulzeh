@@ -1,0 +1,36 @@
+Scan starting...
+Scan finished.
+Scanning <proyecto>\target\pulzeh4\Pruebas.exe found no threats.
+Defender completó el examen de Pruebas.exe sin alertas registradas. SHA-256 B5E4B44405A247A0F5F2BF81B88EA8A5C18813335CA8B254422C106F1306BE81
+OK enlace de prueba
+OK reglas por ubicación y antigüedad
+OK omite enlaces duros
+OK aplicaciones abiertas
+OK sin inventario de procesos
+OK tres estructuras de caché
+OK temporales sin seleccionar por defecto
+OK borra 4 MiB elegidos
+Diferencia libre 4227072 B, primer ensayo 234 ms
+OK conserva archivos protegidos y sin elegir
+OK rechaza sustitución de igual tamaño y fecha
+OK respeta archivo en uso
+OK duplicados por contenido, sin preselección
+OK selección vacía
+OK recompara bytes antes de borrar
+OK conserva original y archivo distinto
+OK cancelación de limpieza y recuento de pendientes
+OK cancelación de análisis
+OK inventario de 512 temporales
+Lote de 16 MiB. Análisis 217 ms, eliminación 1515 ms. Delta libre 16777216 B
+OK limpieza de 512 archivos y control
+OK análisis posterior sin residuos elegibles
+OK omite cambios posteriores al análisis
+OK omite archivos ocultos
+OK descarta planes no válidos
+OK sesión de energía simulada
+OK restauración fallida conserva el estado
+OK restauración verificada
+OK respeta cambio externo
+Modo con batería
+Energía real, solo lectura. Planes 3, activo legible True
+27 pruebas superadas

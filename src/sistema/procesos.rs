@@ -25,6 +25,7 @@ pub struct DetalleProceso {
     pub memoria_privada_bytes: Option<u64>,
     pub memoria_trabajo_bytes: Option<u64>,
     pub tiempo_cpu_ms: Option<u64>,
+    pub fallos_pagina: Option<u32>,
 }
 
 /// Tiempo transcurrido en milisegundos desde que se creó este proceso.
@@ -146,6 +147,7 @@ pub fn detalle(pid: u32) -> DetalleProceso {
                 tam,
             ) != 0
             {
+                salida.fallos_pagina = Some(memoria.PageFaultCount);
                 salida.memoria_privada_bytes = Some(memoria.PrivateUsage as u64);
                 salida.memoria_trabajo_bytes = Some(memoria.WorkingSetSize as u64);
             }

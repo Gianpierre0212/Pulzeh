@@ -102,7 +102,7 @@ fn contar_valores(ruta: &str) -> Option<usize> {
 }
 
 #[cfg(windows)]
-fn estado_servicio(nombre: &str) -> Option<&'static str> {
+pub(crate) fn estado_servicio(nombre: &str) -> Option<&'static str> {
     use windows_sys::Win32::System::Services::{
         CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
         SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
@@ -141,6 +141,26 @@ fn estado_servicio(nombre: &str) -> Option<&'static str> {
 }
 
 /// Reúne el estado defensivo del equipo sin modificar ninguna protección.
+pub fn resumen_windows() -> String {
+    let mut texto = super::motores::arranque::incidencias();
+    texto.push_str("\nUn servicio detenido puede iniciarse bajo demanda.");
+    for (id, nombre) in [
+        ("wuauserv", "Windows Update"),
+        ("BITS", "Transferencias"),
+        ("WSearch", "Búsqueda"),
+        ("Spooler", "Impresión"),
+        ("W32Time", "Hora"),
+        ("Dnscache", "DNS"),
+        ("Schedule", "Programador de tareas"),
+    ] {
+        texto.push_str(&format!(
+            "\n{nombre} · {}",
+            estado_servicio(id).unwrap_or("Sin acceso")
+        ));
+    }
+    texto
+}
+
 pub fn leer() -> Vec<EstadoSeguridad> {
     let mut salida = Vec::new();
     let defender = estado_servicio("WinDefend").map_or_else(

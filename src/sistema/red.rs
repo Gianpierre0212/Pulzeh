@@ -18,6 +18,7 @@ pub struct ConexionAplicacion {
     pub local: String,
     pub bytes: Option<(u64, u64)>,
     pub tasa: Option<(f64, f64)>,
+    pub incremento: Option<(u64, u64, u64)>,
     pub pid: u32,
     pub nombre_proceso: String,
     pub estado: &'static str,
@@ -201,6 +202,7 @@ fn leer_tabla_tcp_ipv6(salida: &mut Vec<ConexionAplicacion>, trafico: bool) {
                 None
             },
             tasa: None,
+            incremento: None,
             pid: fila.dwOwningPid,
             nombre_proceso: "Proceso no disponible".to_string(),
             estado: if fila.dwState as i32 == MIB_TCP_STATE_ESTAB {
@@ -274,6 +276,7 @@ fn leer_tabla_tcp_ipv4(salida: &mut Vec<ConexionAplicacion>, trafico: bool) {
                 None
             },
             tasa: None,
+            incremento: None,
             pid: fila.dwOwningPid,
             nombre_proceso: "Proceso no disponible".to_string(),
             estado: if fila.dwState as i32 == MIB_TCP_STATE_ESTAB {

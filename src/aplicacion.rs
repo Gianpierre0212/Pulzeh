@@ -1,19 +1,21 @@
-use eframe::egui;
 use std::time::Instant;
 use sysinfo::{Disks, Networks, System};
 
 use crate::sistema::muestreo::{Lectura, Monitor, Pedido};
 use crate::{interfaz, modelos, sistema};
 
-type Inventario = (
-    Option<(String, Vec<(String, String)>)>,
-    Vec<sistema::hardware::DiscoFisico>,
-);
+type DatosEquipo = (String, String, Vec<(String, String)>);
+
+struct Inventario {
+    equipo: Option<DatosEquipo>,
+    discos: Option<Vec<sistema::hardware::DiscoFisico>>,
+}
 
 pub struct AplicacionPulzeh {
     #[cfg(debug_assertions)]
     galeria: Option<crate::galeria::Galeria>,
     recorrido: Option<(Instant, usize)>,
+    resistencia: Option<Instant>,
     consultas_inventario: usize,
     logo_pulzeh: egui::TextureHandle,
     sistema: Lectura,
@@ -24,8 +26,7 @@ pub struct AplicacionPulzeh {
     version_sistema: String,
     estadisticas_red: sistema::red::EstadisticasRed,
     centro: modelos::Centro,
-    motor: std::sync::mpsc::Receiver<Option<sistema::rendimiento::LecturaGpu>>,
-    pausar_gpu: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    gpu: Option<sistema::rendimiento::VigilanciaGpu>,
     energia_rx: Option<std::sync::mpsc::Receiver<Option<sistema::energia::Bateria>>>,
     inventario: Option<std::sync::mpsc::Receiver<Inventario>>,
     discos: Disks,
@@ -53,42 +54,41 @@ pub struct AplicacionPulzeh {
 impl AplicacionPulzeh {
     pub fn nueva(contexto: &egui::Context) -> Self {
         // Decodificamos el logo PNG una vez y reutilizamos su textura en la barra lateral.
-        let imagen_logo = eframe::icon_data::from_png_bytes(include_bytes!(
-            "../assets/logos/pulzeh_logo_interfaz.png"
-        ))
-        .expect("El logo de PULZEH debe ser un PNG válido.");
+        let imagen_logo =
+            image::load_from_memory(include_bytes!("../assets/logos/pulzeh_logo_interfaz.png"))
+                .expect("Logo integrado")
+                .into_rgba8();
         let color_logo = egui::ColorImage::from_rgba_unmultiplied(
-            [imagen_logo.width as usize, imagen_logo.height as usize],
-            &imagen_logo.rgba,
+            [imagen_logo.width() as usize, imagen_logo.height() as usize],
+            &imagen_logo,
         );
         let logo_pulzeh =
             contexto.load_texture("logo_pulzeh", color_logo, egui::TextureOptions::LINEAR);
 
-        let centro = modelos::Centro::cargar();
+        let mut centro = modelos::Centro::cargar();
+        if centro.tema_windows {
+            centro.claro = contexto.system_theme() == Some(egui::Theme::Light);
+        }
         // Solo los equipos con batería confirmada por Windows consultan energía.
 
         interfaz::estilos::aplicar(contexto, centro.claro);
         let mut sistema = System::new();
-        sistema.refresh_cpu_all();
         sistema.refresh_memory();
-        let redes = Networks::new_with_refreshed_list();
-        let mut estadisticas_red = sistema::red::leer(&redes);
-        sistema::red::enriquecer_desde_windows(&mut estadisticas_red);
-        sistema::red::aplicar_resumen_fisico(&mut estadisticas_red);
-
-        let discos = Disks::new_with_refreshed_list();
-        let gpu = sistema::rendimiento::vigilar_gpu();
-
+        let redes = Networks::new();
+        let estadisticas_red = sistema::red::leer(&redes);
+        let discos = Disks::new();
         Self {
             #[cfg(debug_assertions)]
             galeria: crate::galeria::Galeria::nueva(),
+            resistencia: std::env::args_os()
+                .any(|a| a == "--resistencia")
+                .then(Instant::now),
             recorrido: std::env::args()
                 .any(|a| a == "--recorrido-prueba")
                 .then(|| (Instant::now(), 0)),
             consultas_inventario: 0,
             centro,
-            motor: gpu.recibir,
-            pausar_gpu: gpu.pausar,
+            gpu: None,
             energia_rx: Some(sistema::trabajos::ejecutar(sistema::energia::bateria)),
             inventario: None,
             logo_pulzeh,
@@ -97,7 +97,7 @@ impl AplicacionPulzeh {
             nombre_sistema: System::name().unwrap_or_default(),
             version_sistema: System::os_version().unwrap_or_default(),
             pendiente: false,
-            actualizar_disco: false,
+            actualizar_disco: true,
             estadisticas_red,
             // Indica la pantalla que está actualmente activa.
             vista_actual: modelos::Vista::Inicio,
@@ -116,16 +116,31 @@ impl AplicacionPulzeh {
     }
 }
 
-impl eframe::App for AplicacionPulzeh {
-    // Limita el ancho del atlas de fuentes en GPU. Los glifos se añaden bajo demanda.
-    fn raw_input_hook(&mut self, _: &egui::Context, entrada: &mut egui::RawInput) {
-        entrada.max_texture_side = Some(entrada.max_texture_side.unwrap_or(2048).min(2048));
-    }
-
-    fn update(&mut self, contexto: &egui::Context, _marco: &mut eframe::Frame) {
+impl AplicacionPulzeh {
+    pub fn actualizar(&mut self, contexto: &egui::Context) {
         #[cfg(debug_assertions)]
         if let Some(g) = &mut self.galeria {
             g.actualizar(contexto, &mut self.centro, &mut self.vista_actual);
+        }
+        if let Some(inicio) = self.resistencia {
+            let segundos = inicio.elapsed().as_secs();
+            if segundos >= 900 {
+                contexto.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            let fase = (segundos % 60) / 6;
+            self.vista_actual = match fase {
+                1..=4 => {
+                    self.centro.seccion_hardware = fase as usize - 1;
+                    modelos::Vista::Hardware
+                }
+                5 => modelos::Vista::Dashboard,
+                6 => modelos::Vista::Procesos,
+                7 => modelos::Vista::Optimizar,
+                8 => modelos::Vista::Espacio,
+                _ => modelos::Vista::Inicio,
+            };
+            contexto.request_repaint_after(std::time::Duration::from_secs(1));
         }
         // Recorrido de aceptación explícito. No ejecuta ninguna intervención.
         if let Some((inicio, paso)) = &mut self.recorrido {
@@ -164,16 +179,31 @@ impl eframe::App for AplicacionPulzeh {
         if self.centro.arranque_ms.is_none() {
             self.centro.arranque_ms = sistema::procesos::tiempo_desde_arranque_ms();
         }
-        let gpu_visible = matches!(
-            self.vista_actual,
-            modelos::Vista::Inicio
-                | modelos::Vista::Dashboard
-                | modelos::Vista::Hardware
-                | modelos::Vista::Procesos
-        ) && !contexto.input(|i| i.viewport().minimized.unwrap_or(false));
-        self.pausar_gpu
-            .store(!gpu_visible, std::sync::atomic::Ordering::Relaxed);
-        if sistema::energia::es_portatil()
+        if self.centro.tema_windows
+            && let Some(tema) = contexto.system_theme()
+        {
+            self.centro.claro = tema == egui::Theme::Light;
+        }
+        let minimizada = contexto.input(|i| i.viewport().minimized.unwrap_or(false));
+        let gpu_visible = !minimizada
+            && (self.vista_actual == modelos::Vista::Dashboard
+                || (self.vista_actual == modelos::Vista::Procesos
+                    && self.centro.seleccionado.is_some())
+                || (self.vista_actual == modelos::Vista::Hardware
+                    && self.centro.seccion_hardware == 0
+                    && self.centro.actividad_gpu)
+                || (self.vista_actual == modelos::Vista::Inicio
+                    && self.centro.recurso_grafico == 2));
+        if gpu_visible {
+            self.gpu
+                .get_or_insert_with(sistema::rendimiento::vigilar_gpu);
+        } else if self.gpu.take().is_some() {
+            self.centro.motor = None;
+            self.centro.gpu_pid.clear();
+            self.centro.historial_gpu.clear();
+        }
+        if !minimizada
+            && sistema::energia::es_portatil()
             && self.energia_rx.is_none()
             && self.ultima_actualizacion_energia.elapsed().as_secs() >= 5
         {
@@ -203,7 +233,14 @@ impl eframe::App for AplicacionPulzeh {
             }
             self.ultima_actualizacion_energia = Instant::now();
         }
-        let intervalo = self.centro.perfil.intervalo_segundos(self.centro.ahorro);
+        let en_revision = self.centro.asistente.actual.is_some_and(|r| r.cantidad < 5);
+        let intervalo = if en_revision {
+            1
+        } else if minimizada {
+            15
+        } else {
+            self.centro.perfil.intervalo_segundos(self.centro.ahorro)
+        };
         self.actualizar_disco |= self
             .centro
             .utilidades
@@ -218,28 +255,28 @@ impl eframe::App for AplicacionPulzeh {
             self.centro.eficiencia = None;
             self.centro.ajuste = "La aplicación en modo eficiencia terminó.".into();
         }
-        let termico = self.vista_actual == modelos::Vista::Hardware
-            || (self.vista_actual == modelos::Vista::Inicio
+        let ver_hardware = !minimizada && self.vista_actual == modelos::Vista::Hardware;
+        let ver_nucleos = ver_hardware && self.centro.seccion_hardware == 1;
+        let equipo =
+            ver_hardware && self.centro.seccion_hardware == 0 && self.centro.gpu.is_empty();
+        let termico = (ver_hardware && matches!(self.centro.seccion_hardware, 2 | 3))
+            || (!minimizada
+                && self.vista_actual == modelos::Vista::Inicio
                 && self.centro.asistente.herramienta == Some(6));
         let tareas = &mut self.centro.asistente.tareas;
-        // Una lectura física compartida para Hardware y Temperaturas. Los nombres de GPU se conservan.
-        if termico
-            && self.inventario.is_none()
-            && tareas.hora.is_none_or(|t| t.elapsed().as_secs() >= 15)
-        {
-            let graficos = self.centro.gpu.is_empty();
+        let discos = termico && tareas.hora.is_none_or(|t| t.elapsed().as_secs() >= 15);
+        if (equipo || discos) && self.inventario.is_none() {
             tareas.consulta = true;
             self.consultas_inventario += 1;
-            self.inventario = Some(sistema::trabajos::ejecutar(move || {
-                (
-                    graficos.then(|| {
-                        (
-                            sistema::hardware::resumen_graficos(),
-                            sistema::firmware::leer(),
-                        )
-                    }),
-                    sistema::hardware::discos_fisicos(),
-                )
+            self.inventario = Some(sistema::trabajos::ejecutar(move || Inventario {
+                equipo: equipo.then(|| {
+                    (
+                        sistema::hardware::resumen_graficos(),
+                        sistema::hardware::modelo_procesador(),
+                        sistema::firmware::leer(),
+                    )
+                }),
+                discos: discos.then(sistema::hardware::discos_fisicos),
             }));
         }
         if let Some(datos) = self.inventario.as_ref().and_then(|rx| match rx.try_recv() {
@@ -249,19 +286,23 @@ impl eframe::App for AplicacionPulzeh {
         }) {
             self.inventario = None;
             tareas.consulta = false;
-            tareas.hora = Some(Instant::now());
-            let (graficos, discos) = datos.unwrap_or_default();
-            if let Some(g) = graficos {
-                self.centro.gpu = g.0;
-                self.centro.firmware = g.1;
+            if let Some(Inventario { equipo, discos }) = datos {
+                if let Some((gpu, cpu, firmware)) = equipo {
+                    self.centro.gpu = gpu;
+                    self.centro.modelo_cpu = cpu;
+                    self.centro.firmware = firmware;
+                }
+                if let Some(discos) = discos {
+                    tareas.hora = Some(Instant::now());
+                    tareas.sensores = sistema::sensores::leer(&discos);
+                    self.discos_fisicos = discos;
+                }
             }
-            tareas.sensores = sistema::sensores::leer(&discos);
-            self.discos_fisicos = discos;
         }
         if tareas.actualizar(&mut self.centro.historial) {
             self.actualizar_disco = true;
             self.centro.asistente.temporales = None;
-            if self.centro.asistente.herramienta == Some(3) {
+            if self.centro.mostrar_limpieza || self.centro.asistente.herramienta == Some(3) {
                 self.centro.asistente.analizar();
             }
         }
@@ -281,19 +322,38 @@ impl eframe::App for AplicacionPulzeh {
             if let Some(d) = muestra.discos {
                 self.discos = d;
             }
+            self.centro.compromiso = muestra.compromiso;
             self.sistema = muestra.datos;
             let uso_cpu = self.sistema.cpu;
             let lectura_red = muestra.red;
+            if self.vista_actual == modelos::Vista::Internet && !minimizada {
+                for c in &lectura_red.conexiones_tcp {
+                    if let Some((inicio, rx, tx)) = c.incremento {
+                        self.centro.red_local.consumo.sumar(
+                            (c.pid, inicio),
+                            &c.nombre_proceso,
+                            rx,
+                            tx,
+                        );
+                    }
+                }
+            }
             let ahora = muestra.hora;
             let tiempo_transcurrido = ahora
                 .duration_since(self.ultima_actualizacion)
                 .as_secs_f64();
-            let (descarga, subida) = sistema::red::calcular_velocidades(
-                &self.estadisticas_red,
-                &lectura_red,
-                tiempo_transcurrido,
-            );
-            while let Ok(dato) = self.motor.try_recv() {
+            let (descarga, subida) = if self.historial_cpu.is_empty() {
+                (0., 0.)
+            } else {
+                sistema::red::calcular_velocidades(
+                    &self.estadisticas_red,
+                    &lectura_red,
+                    tiempo_transcurrido,
+                )
+            };
+            if let Some(gpu) = &self.gpu
+                && let Ok(dato) = gpu.recibir.try_recv()
+            {
                 let d = dato.unwrap_or_default();
                 self.centro.motor = d.maximo;
                 self.centro.gpu_pid = d.por_pid;
@@ -312,7 +372,9 @@ impl eframe::App for AplicacionPulzeh {
             } else {
                 self.centro.historial_gpu.clear();
             }
-            self.centro.red.push_back((descarga, subida));
+            if !self.historial_cpu.is_empty() {
+                self.centro.red.push_back((descarga, subida));
+            }
             if self.centro.red.len() > 60 {
                 self.centro.red.pop_front();
             }
@@ -334,10 +396,44 @@ impl eframe::App for AplicacionPulzeh {
 
             self.uso_cpu_actual = uso_cpu;
             self.centro.registrar(uso_cpu, porcentaje_memoria);
-            self.centro
+            // No contar la muestra en vuelo que se pidió antes de pulsar Optimizar.
+            if self
+                .centro
                 .asistente
-                .medir(uso_cpu, porcentaje_memoria, &self.discos);
+                .inicio_revision
+                .is_none_or(|t| ahora >= t)
+            {
+                self.centro
+                    .asistente
+                    .medir(uso_cpu, porcentaje_memoria, &self.discos);
+            }
 
+            if self.centro.asistente.tareas.vigilancia.solicitada
+                && self
+                    .centro
+                    .asistente
+                    .actual
+                    .is_some_and(|r| (2..=5).contains(&r.cantidad))
+            {
+                for c in &self.estadisticas_red.conexiones_tcp {
+                    if let Some((inicio, rx, tx)) = c.incremento {
+                        self.centro.revision_procesos.red.sumar(
+                            (c.pid, inicio),
+                            &c.nombre_proceso,
+                            rx,
+                            tx,
+                        );
+                    }
+                }
+            }
+            self.centro.evaluar_muestra(&self.sistema, ahora);
+            self.centro.diagnostico.evaluar(
+                &self.sistema,
+                &self.estadisticas_red,
+                self.centro.bateria.as_ref().filter(|_| !minimizada),
+                sistema::asistente::espacio_libre(&self.discos),
+                ahora,
+            );
             // Conservamos un minuto de mediciones para que el gráfico muestre contexto.
             if self.historial_cpu.len() >= 60 {
                 self.historial_cpu.pop_front();
@@ -355,11 +451,12 @@ impl eframe::App for AplicacionPulzeh {
         if !self.pendiente && self.ultima_actualizacion.elapsed().as_secs() >= intervalo {
             // Solo se refresca frecuencia/discos mientras Hardware está visible y
             // como máximo cada 10 s: el inventario estático ya está cacheado.
-            let hardware = termico && self.ultima_actualizacion_hardware.elapsed().as_secs() >= 10;
-            let espacio = self.vista_actual == modelos::Vista::Espacio
-                && self.ultima_actualizacion_disco.elapsed().as_secs() >= 10;
-            let disco = hardware
-                || espacio
+            let hardware =
+                ver_nucleos && self.ultima_actualizacion_hardware.elapsed().as_secs() >= 10;
+            let espacio = (self.vista_actual == modelos::Vista::Espacio
+                && self.ultima_actualizacion_disco.elapsed().as_secs() >= 10)
+                || (!minimizada && self.ultima_actualizacion_disco.elapsed().as_secs() >= 60);
+            let disco = espacio
                 || self.actualizar_disco
                 || self
                     .centro
@@ -371,25 +468,40 @@ impl eframe::App for AplicacionPulzeh {
                 .monitor
                 .pedir
                 .try_send(Pedido {
-                    optimizar: self.vista_actual == modelos::Vista::Optimizar,
+                    optimizar: self.centro.eficiencia.is_some()
+                        || self.centro.prioridad.is_some()
+                        || !minimizada
+                            && (en_revision
+                                || matches!(
+                                    self.vista_actual,
+                                    modelos::Vista::Optimizar | modelos::Vista::Procesos
+                                )
+                                || self.centro.asistente.herramienta == Some(1)),
                     hardware,
+                    ver_nucleos,
                     disco,
-                    procesos: matches!(
-                        self.vista_actual,
-                        modelos::Vista::Procesos
-                            | modelos::Vista::Optimizar
-                            | modelos::Vista::Internet
-                            | modelos::Vista::Centro
-                            | modelos::Vista::Dashboard
-                    ) || matches!(self.centro.asistente.herramienta, Some(0 | 1))
-                        || self.centro.asistente.refrescar.is_some(),
-                    trafico: self.vista_actual == modelos::Vista::Internet,
-                    tcp: matches!(
-                        self.vista_actual,
-                        modelos::Vista::Procesos
-                            | modelos::Vista::Dashboard
-                            | modelos::Vista::Internet
-                    ),
+                    procesos: !minimizada
+                        && (en_revision
+                            || matches!(
+                                self.vista_actual,
+                                modelos::Vista::Procesos
+                                    | modelos::Vista::Optimizar
+                                    | modelos::Vista::Internet
+                                    | modelos::Vista::Centro
+                                    | modelos::Vista::Dashboard
+                            )
+                            || matches!(self.centro.asistente.herramienta, Some(0 | 1))
+                            || self.centro.asistente.refrescar.is_some()),
+                    trafico: !minimizada
+                        && (en_revision || self.vista_actual == modelos::Vista::Internet),
+                    tcp: !minimizada
+                        && (en_revision
+                            || matches!(
+                                self.vista_actual,
+                                modelos::Vista::Procesos
+                                    | modelos::Vista::Dashboard
+                                    | modelos::Vista::Internet
+                            )),
                 })
                 .is_ok()
             {
@@ -402,6 +514,10 @@ impl eframe::App for AplicacionPulzeh {
                 }
                 self.actualizar_disco = false;
             }
+        }
+        if minimizada {
+            contexto.request_repaint_after(std::time::Duration::from_secs(intervalo));
+            return;
         }
         // Calculamos el promedio usando las mediciones guardadas.
         let suma_cpu: f32 = self.historial_cpu.iter().sum();
@@ -460,6 +576,12 @@ impl eframe::App for AplicacionPulzeh {
                     self.centro.seccion_procesos = 0;
                 }
                 self.centro.utilidades.salir_vista();
+                self.centro.modulos = Default::default();
+                self.centro.red_local.consumo = Default::default();
+                self.centro
+                    .asistente
+                    .cancelar_escaneo
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 self.centro.mostrar_limpieza = false;
                 self.centro.asistente.temporales = None;
                 self.centro.asistente.herramienta = None;
@@ -481,3 +603,6 @@ impl eframe::App for AplicacionPulzeh {
         );
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+mod pruebas;

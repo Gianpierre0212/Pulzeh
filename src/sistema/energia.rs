@@ -206,7 +206,20 @@ pub fn bateria() -> Option<Bateria> {
         .then_some(energia.BatteryLifeTime)
         .filter(|v| *v != u32::MAX && *v > 0)
         .map(|v| v / 60);
-    let info = leer_info_bateria().unwrap_or_default();
+    // El número de ciclos y la capacidad de diseño no cambian cada cinco segundos.
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, InfoBateria)>> =
+        std::sync::Mutex::new(None);
+    let info = if let Ok(mut cache) = CACHE.lock() {
+        if cache.is_none_or(|(t, _)| t.elapsed().as_secs() >= 300) {
+            *cache = Some((
+                std::time::Instant::now(),
+                leer_info_bateria().unwrap_or_default(),
+            ));
+        }
+        cache.map(|(_, info)| info).unwrap_or_default()
+    } else {
+        InfoBateria::default()
+    };
     Some(Bateria {
         conectado: estado.AcOnLine,
         porcentaje,
@@ -284,6 +297,180 @@ impl Bateria {
         }
         texto
     }
+}
+
+const CLAVE_PLAN: &str = r"Software\Pulzeh\Cambios";
+fn ancho_plan(t: &str) -> Vec<u16> {
+    t.encode_utf16().chain([0]).collect()
+}
+fn validar_respaldo(valor: &str, actual: &str) -> Option<String> {
+    let (anterior, destino) = valor.split_once('|')?;
+    let guid = |s: &str| {
+        s.len() == 36
+            && s.bytes().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) {
+                    b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            })
+    };
+    (guid(anterior) && guid(destino) && destino == actual && anterior != destino)
+        .then(|| anterior.to_owned())
+}
+pub(super) fn anterior(actual: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let mut buf = [0u16; 74];
+    let mut n = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: se limita la lectura a un par de GUID UTF-16 terminado en cero.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            ancho_plan(CLAVE_PLAN).as_ptr(),
+            ancho_plan("Energia").as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut n,
+        )
+    };
+    if r != 0 || n != 148 || buf[73] != 0 {
+        return None;
+    }
+    validar_respaldo(&String::from_utf16(&buf[..73]).ok()?, actual)
+}
+pub(super) fn respaldar(inicio: &str, destino: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+    let datos = ancho_plan(&format!("{inicio}|{destino}"));
+    if datos.len() != 74 {
+        return Err("Identificador inválido".into());
+    }
+    // SAFETY: se guarda un único valor de usuario con el número de bytes de su búfer.
+    let r = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            ancho_plan(CLAVE_PLAN).as_ptr(),
+            ancho_plan("Energia").as_ptr(),
+            REG_SZ,
+            datos.as_ptr().cast(),
+            (datos.len() * 2) as u32,
+        )
+    };
+    if r != 0 || anterior(destino).as_deref() != Some(inicio) {
+        return Err("No se pudo verificar el respaldo. Se conserva el plan actual.".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn deshacer_respeta_cambios_externos() {
+    let a = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    let b = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+    let par = format!("{a}|{b}");
+    assert_eq!(validar_respaldo(&par, b).as_deref(), Some(a));
+    assert!(validar_respaldo(&par, a).is_none());
+    assert!(validar_respaldo(&format!("otro|{b}"), b).is_none());
+    assert!(validar_respaldo("", b).is_none());
+}
+
+pub fn suspension() -> String {
+    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+    let mut c = SYSTEM_POWER_CAPABILITIES::default();
+    // SAFETY: la API recibe una estructura local de salida con el tamaño de Windows.
+    if !unsafe { GetPwrCapabilities(&mut c) } {
+        return "Windows no facilitó las capacidades de energía.".into();
+    }
+    let estado = |v| if v { "sí" } else { "no" };
+    format!(
+        "Capacidades del equipo · Modern Standby {} · suspensión S3 {} · hibernación S4 {} · archivo de hibernación presente {}",
+        estado(c.AoAc),
+        estado(c.SystemS3),
+        estado(c.SystemS4),
+        estado(c.HiberFilePresent)
+    )
+}
+
+pub(super) fn identificador(g: &windows_sys::core::GUID) -> String {
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        g.data1,
+        g.data2,
+        g.data3,
+        u16::from_be_bytes([g.data4[0], g.data4[1]]),
+        u64::from_be_bytes(g.data4) & 0xffff_ffff_ffff
+    )
+}
+
+pub(super) fn activo() -> Result<String, String> {
+    use windows_sys::Win32::{Foundation::LocalFree, System::Power::PowerGetActiveScheme};
+    let mut ptr = null_mut();
+    // SAFETY: Windows escribe un puntero de salida válido en caso de éxito.
+    let estado = unsafe { PowerGetActiveScheme(null_mut(), &mut ptr) };
+    if estado != 0 || ptr.is_null() {
+        return Err(format!("No se pudo leer el plan activo ({estado})."));
+    }
+    // SAFETY: copiamos el GUID y liberamos una sola vez la memoria de PowerGetActiveScheme.
+    let guid = unsafe {
+        let valor = *ptr;
+        LocalFree(ptr.cast());
+        valor
+    };
+    Ok(identificador(&guid))
+}
+
+pub(super) fn enumerar() -> Result<Vec<(windows_sys::core::GUID, String)>, String> {
+    use windows_sys::{
+        Win32::{
+            Foundation::ERROR_NO_MORE_ITEMS,
+            System::Power::{ACCESS_SCHEME, PowerEnumerate, PowerReadFriendlyName},
+        },
+        core::GUID,
+    };
+    let mut lista = Vec::new();
+    for indice in 0..128 {
+        let mut guid = GUID::from_u128(0);
+        let mut tam = size_of::<GUID>() as u32;
+        // SAFETY: se proporciona un GUID alineado con su tamaño exacto en bytes.
+        let estado = unsafe {
+            PowerEnumerate(
+                null_mut(),
+                null(),
+                null(),
+                ACCESS_SCHEME,
+                indice,
+                (&mut guid as *mut GUID).cast(),
+                &mut tam,
+            )
+        };
+        if estado == ERROR_NO_MORE_ITEMS {
+            return Ok(lista);
+        }
+        if estado != 0 || tam as usize != size_of::<GUID>() {
+            return Err(format!("No se pudieron listar los planes ({estado})."));
+        }
+        let mut texto = [0u16; 256];
+        let mut bytes = (texto.len() * 2) as u32;
+        // SAFETY: el búfer UTF-16 vive durante la llamada y bytes indica su capacidad.
+        let codigo = unsafe {
+            PowerReadFriendlyName(
+                null_mut(),
+                &guid,
+                null(),
+                null(),
+                texto.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        let nombre = if codigo == 0 && bytes > 2 && bytes <= 512 && bytes.is_multiple_of(2) {
+            String::from_utf16_lossy(&texto[..bytes as usize / 2])
+                .trim_end_matches(char::from(0))
+                .to_owned()
+        } else {
+            identificador(&guid)
+        };
+        lista.push((guid, nombre));
+    }
+    Err("Demasiados planes para verificar la selección.".into())
 }
 
 #[cfg(test)]

@@ -1,3 +1,31 @@
+# 3.2.0 · 26 de diciembre de 2026
+
+- Hardware carga los datos por sección. La actividad de GPU es opcional en Equipo y los contadores detallados se abren al necesitarlos.
+- Al minimizar, la ventana libera el búfer de dibujo y las fuentes adicionales. Se optimizó el dibujo de texto y se retiró el registro de arrastre de archivos sin uso.
+- El asistente local permite instalar y quitar la aplicación sin privilegios administrativos. Valida la copia y protege archivos ajenos, modificados y en uso.
+- El empaquetador comprueba el contenido de los dos ZIP y del MSI y admite un certificado real de firma de código. La entrega local sigue sin firmar.
+- Se añadieron pruebas de interacción, ciclos de ventana, resistencia y validación del MSI en una máquina desechable.
+- [Mediciones, capturas y límites de la entrega](docs/INFORME-32.md).
+
+# 3.1.0 — 26 de diciembre de 2026
+
+- Inicio pospone los contadores de GPU y núcleos. Hardware espera a tener un intervalo medido.
+- El aviso de carga diferencia un pico reciente de una condición sostenida. Se comprueban el enlace de red, espacio, batería y uso por proceso cuando existen datos.
+- Memoria comprometida, caché del sistema y seguimiento del espacio de RAM disponible 30 y 180 segundos después de un recorte.
+- Prioridad y EcoQoS se retiran al detectar que la aplicación vuelve a estar visible. Se conserva el estado de otros ajustes energéticos.
+- La limpieza vuelve a verificar el volumen y el identificador de archivo bajo apertura exclusiva. Explica el riesgo de cada categoría.
+- Comparación voluntaria de DNS en tres rondas y editor declarado de programas de inicio en rutas locales compatibles.
+- El MSI usa carpeta, componente y acceso propios. Se coteja el gabinete leído del paquete con los tres archivos de origen.
+- [Resultados y restricciones de la validación](docs/INFORME-31.md).
+
+# 3.0.0 · 25 de diciembre de 2026
+
+- Navegación en cinco secciones, modo de Windows, iconos y estado principal medido.
+- Revisión con cinco muestras, protección de aplicaciones activas y opción de intervención ante presión sostenida.
+- Limpieza cancelable, exclusión de enlaces duros y verificación DNS previa a cualquier vaciado.
+- Presentación con GDI y egui-winit. Se prescinde del contexto OpenGL y de eframe.
+- Paquetes portable y MSI x64 por usuario con comprobación de contenidos. [Pruebas y límites](docs/INFORME-3.md).
+
 # Registro de cambios — PULZEH 2.0.0
 
 ## Revisión de PULZEH 2.0.0 hasta 451abd4

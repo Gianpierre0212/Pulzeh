@@ -1,3 +1,5 @@
+> Histórico de versiones anteriores. Para 3.0.0 consulta el [informe vigente](docs/INFORME-3.md) y la [guía](README.md).
+
 # Pruebas y verificación — PULZEH 2.0.0
 
 ## Verificación de 451abd4

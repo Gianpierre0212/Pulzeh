@@ -1,0 +1,12 @@
+1 PULZEH-3.2.0-Windows.zip dibujo 1575x950 · 180 cuadros · media 5.055 ms · mediana 4755 µs · p95 7036 µs · máximo 9230 µs · 0 por encima de 16,67 ms
+1 PULZEH-3.3.0-Windows-x64.zip dibujo 1575x950 · 180 cuadros · media 5.122 ms · mediana 5016 µs · p95 6345 µs · máximo 7552 µs · 0 por encima de 16,67 ms
+1 PULZEH-3.2.0-Windows.zip interaccion 1575x950 · 600 cuadros · media 4.660 ms · mediana 4530 µs · p95 5922 µs · máximo 7878 µs · 0 por encima de 16,67 ms Interacción local · 210.31 cuadros/s en el bucle de ventana
+1 PULZEH-3.3.0-Windows-x64.zip interaccion 1575x950 · 600 cuadros · media 4.528 ms · mediana 4410 µs · p95 5644 µs · máximo 8837 µs · 0 por encima de 16,67 ms Interacción local · 217.06 cuadros/s en el bucle de ventana
+2 PULZEH-3.3.0-Windows-x64.zip dibujo 1575x950 · 180 cuadros · media 4.787 ms · mediana 4604 µs · p95 6193 µs · máximo 7064 µs · 0 por encima de 16,67 ms
+2 PULZEH-3.2.0-Windows.zip dibujo 1575x950 · 180 cuadros · media 4.423 ms · mediana 4305 µs · p95 5639 µs · máximo 7403 µs · 0 por encima de 16,67 ms
+2 PULZEH-3.3.0-Windows-x64.zip interaccion 1575x950 · 600 cuadros · media 5.184 ms · mediana 4882 µs · p95 7248 µs · máximo 13678 µs · 0 por encima de 16,67 ms Interacción local · 189.50 cuadros/s en el bucle de ventana
+2 PULZEH-3.2.0-Windows.zip interaccion 1575x950 · 600 cuadros · media 4.882 ms · mediana 4653 µs · p95 6511 µs · máximo 8091 µs · 0 por encima de 16,67 ms Interacción local · 201.10 cuadros/s en el bucle de ventana
+3 PULZEH-3.2.0-Windows.zip dibujo 1575x950 · 180 cuadros · media 4.806 ms · mediana 4546 µs · p95 6254 µs · máximo 7137 µs · 0 por encima de 16,67 ms
+3 PULZEH-3.3.0-Windows-x64.zip dibujo 1575x950 · 180 cuadros · media 4.786 ms · mediana 4536 µs · p95 6368 µs · máximo 10466 µs · 0 por encima de 16,67 ms
+3 PULZEH-3.2.0-Windows.zip interaccion 1575x950 · 600 cuadros · media 4.887 ms · mediana 4594 µs · p95 6840 µs · máximo 8867 µs · 0 por encima de 16,67 ms Interacción local · 200.92 cuadros/s en el bucle de ventana
+3 PULZEH-3.3.0-Windows-x64.zip interaccion 1575x950 · 600 cuadros · media 4.896 ms · mediana 4733 µs · p95 6332 µs · máximo 9186 µs · 0 por encima de 16,67 ms Interacción local · 200.56 cuadros/s en el bucle de ventana

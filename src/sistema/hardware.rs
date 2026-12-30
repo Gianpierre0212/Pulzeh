@@ -59,6 +59,24 @@ fn ancho(texto: &str) -> Vec<u16> {
     texto.encode_utf16().chain(Some(0)).collect()
 }
 
+/// El nombre no requiere inicializar los contadores de todos los núcleos.
+pub fn modelo_procesador() -> String {
+    let ruta = ancho(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+    let mut clave = null_mut();
+    // SAFETY: clave de solo lectura y ruta UTF-16 terminada en cero.
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, ruta.as_ptr(), 0, KEY_READ, &mut clave) }
+        != ERROR_SUCCESS
+    {
+        return String::new();
+    }
+    let valor = cadena_registro(clave, "ProcessorNameString").unwrap_or_default();
+    // SAFETY: la apertura anterior tuvo éxito y la clave se cierra una sola vez.
+    unsafe {
+        RegCloseKey(clave);
+    }
+    valor
+}
+
 fn cadena_registro(clave: HKEY, nombre: &str) -> Option<String> {
     let nombre_w = ancho(nombre);
     let mut tipo = 0u32;

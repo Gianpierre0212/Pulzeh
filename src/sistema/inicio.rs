@@ -15,10 +15,13 @@ use windows_sys::Win32::System::Registry::{
     RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 
+mod editor;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppInicio {
     pub nombre: String,
     pub comando: String,
+    pub editor: Option<String>,
+    pub observacion: Option<String>,
     pub origen: &'static str,
     pub ambito: &'static str,
     /// Nombre del valor en `Run`; solo está presente en entradas de registro.
@@ -215,6 +218,8 @@ fn leer_run(
                     && permitida(&nombre_valor, &comando),
                 valor_registro: Some(nombre_valor.clone()),
                 nombre: nombre_valor,
+                observacion: None,
+                editor: editor::consultar(&comando),
                 comando,
                 origen: "Registro (Run)",
                 ambito,
@@ -247,12 +252,59 @@ fn leer_carpeta(
         salida.push(AppInicio {
             nombre,
             comando: ruta.display().to_string(),
+            observacion: None,
+            editor: None,
             origen: "Carpeta de inicio",
             ambito,
             valor_registro: None,
             editable: false,
             estado: "Solo lectura (carpeta Startup)",
         });
+    }
+}
+
+// Solo una ruta completa acredita la coincidencia. El momento de creación
+// de la instancia viva no equivale a la demora que añadió al arranque.
+fn anotar_procesos(entradas: &mut [AppInicio]) {
+    if entradas.is_empty() {
+        return;
+    }
+    let mut s = sysinfo::System::new();
+    s.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing()
+            .with_exe(sysinfo::UpdateKind::Always)
+            .with_memory(),
+    );
+    let arranque = sysinfo::System::boot_time();
+    if arranque == 0 {
+        return;
+    }
+    let mut mapa = HashMap::<String, (u64, u64, usize)>::new();
+    for p in s.processes().values() {
+        let Some(ruta) = p.exe().and_then(|ruta| ruta.to_str()) else {
+            continue;
+        };
+        let Some(t) = p.start_time().checked_sub(arranque) else {
+            continue;
+        };
+        let v = mapa.entry(ruta.to_lowercase()).or_insert((t, 0, 0));
+        v.0 = v.0.min(t);
+        v.1 = v.1.saturating_add(p.memory());
+        v.2 += 1;
+    }
+    for app in entradas {
+        if let Some(ruta) = editor::ruta(&app.comando)
+            && let Some(&(t, bytes, n)) = mapa.get(&ruta.to_lowercase())
+        {
+            app.observacion = Some(format!(
+                "{n} instancias activas · primera aún abierta a los {} min {} s del arranque · RAM residente actual {:.1} MB",
+                t / 60,
+                t % 60,
+                bytes as f64 / 1e6
+            ));
+        }
     }
 }
 
@@ -296,6 +348,7 @@ pub fn leer() -> Vec<AppInicio> {
     });
     salida.dedup();
     salida.truncate(MAX_ENTRADAS);
+    anotar_procesos(&mut salida);
     salida
 }
 
@@ -408,6 +461,26 @@ fn guardar_respaldo(mapa: &Copias) -> Result<(), String> {
 pub fn hay_respaldo() -> bool {
     ruta_respaldo().is_some_and(|ruta| ruta.exists())
 }
+// El identificador exclusivo se libera también si el proceso termina de forma inesperada.
+fn reservar_respaldo() -> Result<std::fs::File, String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let ruta = ruta_respaldo()
+        .ok_or("Perfil no disponible")?
+        .with_extension("lock");
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(ruta)
+        .map_err(|_| {
+            "No se pudo reservar el respaldo. Comprueba permisos y otras instancias de PULZEH."
+                .into()
+        })
+}
+
 fn abrir_aprobados() -> Result<HKEY, String> {
     let ruta_w = ancho(RUTA_APROBADOS);
     let mut clave: HKEY = std::ptr::null_mut();
@@ -489,6 +562,7 @@ pub fn alternar_usuario(nombre: &str, habilitar: bool, comando: &str) -> Result<
     if !permitida(nombre, comando) || comando_actual(nombre).as_deref() != Some(comando) {
         return Err("Aplicación protegida o modificada. Actualiza la lista.".into());
     }
+    let _reserva = reservar_respaldo()?;
     let mut respaldo = leer_respaldo()?;
     let actual = valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre)?;
     if let Some(v) = actual.as_ref()
@@ -502,7 +576,7 @@ pub fn alternar_usuario(nombre: &str, habilitar: bool, comando: &str) -> Result<
         comando: comando.into(),
     });
     if copia.comando != comando || copia.aplicado != actual {
-        return Err("El estado cambió fuera de PULZEH".into());
+        return Err("El estado cambió fuera de esta aplicación".into());
     }
     copia.aplicado = if habilitar {
         None
@@ -511,16 +585,22 @@ pub fn alternar_usuario(nombre: &str, habilitar: bool, comando: &str) -> Result<
         b[0] = 3;
         Some(b)
     };
+    let esperado = copia.aplicado.clone();
     guardar_respaldo(&respaldo)?;
+    if comando_actual(nombre).as_deref() != Some(comando)
+        || valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre)? != actual
+    {
+        return Err("La entrada cambió antes de aplicar. Conservamos el respaldo.".into());
+    }
     let clave = abrir_aprobados()?;
-    let resultado = if habilitar {
-        escribir_valor(clave, nombre, None)
-    } else {
-        let bytes = [3u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        escribir_valor(clave, nombre, Some(&bytes))
-    };
+    let resultado = escribir_valor(clave, nombre, esperado.as_deref());
     unsafe { RegCloseKey(clave) };
     resultado?;
+    if valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre)? != esperado {
+        return Err(
+            "No se pudo confirmar el nuevo estado de inicio. Se conserva el respaldo.".into(),
+        );
+    }
     Ok(if habilitar {
         format!("Entrada habilitada: {nombre}. El cambio se aplica al iniciar sesión de nuevo.")
     } else {
@@ -530,6 +610,7 @@ pub fn alternar_usuario(nombre: &str, habilitar: bool, comando: &str) -> Result<
 
 /// Restaura todos los estados originales guardados en el respaldo.
 pub fn restaurar_respaldo() -> Result<String, String> {
+    let _reserva = reservar_respaldo()?;
     let respaldo = leer_respaldo()?;
     if respaldo.is_empty() {
         return Err("No hay cambios de inicio que restaurar.".into());
@@ -552,7 +633,15 @@ pub fn restaurar_respaldo() -> Result<String, String> {
             continue;
         }
         match escribir_valor(clave, nombre, valor.original.as_deref()) {
-            Ok(()) => restauradas += 1,
+            Ok(())
+                if valor_binario(HKEY_CURRENT_USER, RUTA_APROBADOS, nombre)
+                    .as_ref()
+                    .ok()
+                    == Some(&valor.original) =>
+            {
+                restauradas += 1
+            }
+            Ok(()) => errores.push(format!("{nombre} sin restauración confirmada")),
             Err(e) => errores.push(format!("{nombre}: {e}")),
         }
     }
@@ -621,4 +710,32 @@ mod pruebas {
         assert!(alternar_usuario("", true, "").is_err());
         assert!(alternar_usuario("Pulzeh-entrada-inexistente-xyz", false, "").is_err());
     }
+}
+
+#[test]
+fn identifica_inicio_por_ruta_sin_atribuir_demora() {
+    let mut apps = vec![AppInicio {
+        nombre: "Ensayo".into(),
+        comando: format!("\"{}\"", std::env::current_exe().unwrap().display()),
+        editor: None,
+        observacion: None,
+        origen: "Ensayo",
+        ambito: "Usuario",
+        valor_registro: None,
+        editable: false,
+        estado: "Lectura",
+    }];
+    let mut otra = apps[0].clone();
+    otra.comando = format!(
+        r"C:\RutaInexistente\{}",
+        std::env::current_exe()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+    );
+    apps.push(otra);
+    anotar_procesos(&mut apps);
+    assert!(apps[0].observacion.is_some());
+    assert!(apps[1].observacion.is_none());
 }

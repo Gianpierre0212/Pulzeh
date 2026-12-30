@@ -6,7 +6,7 @@ use crate::{
         utilidades::{CARPETAS, Utilidades},
     },
 };
-use eframe::egui::{self, Ui};
+use egui::{self, Ui};
 use std::path::Path;
 fn explorar(arg: &std::ffi::OsStr, mensaje: &mut String) {
     let Some(dir) = std::env::var_os("SystemRoot") else {
@@ -75,6 +75,19 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
                 explorar("shell:RecycleBinFolder".as_ref(), &mut u.mensaje)
             }
         });
+        super::consultar::bloqueos(ui, &mut u.bloqueos);
+        ui.collapsing("Revisión profunda de almacenamiento",|ui|{
+            ui.weak("Solo lectura. No se vacía la Papelera ni se modifican aplicaciones, instaladores o actualizaciones.");
+            super::consultar::informe(ui,"Contrastar carpetas con aplicaciones instaladas",crate::sistema::motores::catalogo::aplicaciones);
+            super::consultar::informe(ui,"Medir archivos protegidos y Windows.old",crate::sistema::motores::catalogo::componentes);
+            super::consultar::informe(ui,"Medir Windows Update y consultar categorías",crate::sistema::motores::catalogo::sistema);
+
+        super::consultar::informe(
+            ui,
+            "Medir Papelera y paquetes antiguos",
+            crate::sistema::motores::almacen::revisar,
+        );
+        });
     });
     ui.add_space(12.);
     u.recibir();
@@ -140,6 +153,13 @@ pub(super) fn espacio(ui: &mut Ui, u: &mut Utilidades, discos: &sysinfo::Disks) 
                 i.archivos,
                 formatear_bytes(i.bytes_totales)
             ));
+            if i.antiguos > 0 {
+                ui.weak(format!(
+                    "Sin modificar en un año · {} archivos · {} · solo lectura",
+                    i.antiguos,
+                    formatear_bytes(i.bytes_antiguos)
+                ));
+            }
             if i.bytes_totales > 0 {
                 treemap(ui, &i.por_tipo, i.bytes_totales);
             }
@@ -465,6 +485,34 @@ pub(super) fn caja(
                 ui.colored_label(color_secundario(), &u.mensaje);
             }
         });
+        ui.collapsing("Diagnóstico de Windows", |ui|{
+            super::consultar::informe(ui,"Servicios y fallos recientes",crate::sistema::seguridad::resumen_windows);
+            super::consultar::informe(ui,"Aplicaciones y tamaños declarados",crate::sistema::motores::catalogo::instaladas);
+            super::consultar::informe(ui,"Suspensión e hibernación",crate::sistema::energia::suspension);
+            ui.weak("Windows solicita confirmación para las operaciones que la requieren.");
+            for (problema,detalle,uri) in [
+                ("No se instala una actualización","Revisa el código de error antes de elegir una reparación.","windowsupdate-history"),
+                ("Una app de la tienda no abre","En Opciones avanzadas prueba Reparar. Restablecer puede borrar sus datos.","appsfeatures"),
+                ("Impresión detenida","Abre la cola y comprueba si hay trabajo pendiente antes de cancelarlo.","printers"),
+                ("Hora incorrecta","Verifica zona horaria y sincronización.","dateandtime"),
+                ("Conexión intermitente","Revisa el adaptador activo y sus propiedades antes de restablecer la red.","network-status"),
+                ("Errores de Windows","Utiliza el solucionador del componente afectado. No se ejecutan comandos elevados.","troubleshoot"),
+            ]{
+                ui.collapsing(problema,|ui|{ui.label(detalle);if ui.button("Abrir en Windows").clicked(){explorar(format!("ms-settings:{uri}").as_ref(),&mut u.mensaje);}});
+            }
+        });
+        ui.collapsing("Privacidad y segundo plano",|ui|{
+            ui.weak("Estos ajustes se revisan en Windows. La disponibilidad depende de la edición y las políticas del equipo.");
+            for (nombre,uri) in [
+                ("Diagnóstico y comentarios","privacy-feedback"),
+                ("Aplicaciones en segundo plano","privacy-backgroundapps"),
+                ("Sugerencias y publicidad","privacy-general"),
+                ("Instantáneas de Recall","privacy-snapshotsandapps"),
+                ("Administrar Copilot y otras apps","appsfeatures"),
+            ]{
+                if ui.button(nombre).clicked(){explorar(format!("ms-settings:{uri}").as_ref(),&mut u.mensaje);}
+            }
+        });
         let grupos = [
             (
                 "Aplicaciones",
@@ -537,6 +585,11 @@ pub(super) fn caja(
             );
         });
         ui.add_space(4.);
+        super::consultar::informe(
+            ui,
+            "Consultar demoras de arranque de Windows",
+            crate::sistema::motores::arranque::medir,
+        );
         if !u.inicio_mensaje.is_empty() {
             ui.colored_label(color_acento(), &u.inicio_mensaje);
         }
@@ -609,6 +662,13 @@ pub(super) fn caja(
                                 .truncate(),
                             )
                             .on_hover_text(&app.comando);
+                            ui.weak(format!("Editor declarado · {}",app.editor.as_deref().unwrap_or("No disponible"))).on_hover_text("El editor procede del recurso de versión del archivo. No acredita su firma.");
+                            if let Some(info)=&app.observacion {
+                                ui.label(info).on_hover_text("Coincidencia por ruta. El tiempo indica cuándo se abrió el programa, no cuánto retrasó el inicio. La RAM puede incluir páginas compartidas.");
+                            } else {ui.weak("Sin coincidencia verificable entre los procesos activos.");}
+                            ui.weak(if !app.editable {"Conserva esta entrada hasta comprobar su función en Windows."}
+                                else if app.estado.starts_with("Deshabilitada") {"Actívala si necesitas que se abra al iniciar sesión."}
+                                else {"Si reconoces la aplicación y solo la usas ocasionalmente, puedes abrirla a mano."});
                             ui.add_space(4.);
                         }
                     });
@@ -672,7 +732,7 @@ pub(super) fn caja(
                                 historial.registrar(
                                     "Inicio restaurado al estado original",
                                     &mensaje,
-                                    "Cambios de PULZEH",
+                                    "Cambios de esta aplicación",
                                     "Estado original guardado",
                                     inicio.elapsed().as_millis() as u64,
                                     false,

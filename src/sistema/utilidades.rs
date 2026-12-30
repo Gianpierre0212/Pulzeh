@@ -19,6 +19,7 @@ pub const CARPETAS: [(&str, &str); 5] = [
 ];
 #[derive(Default)]
 pub struct Utilidades {
+    pub bloqueos: super::motores::inspeccion::Consulta,
     pub seccion: usize,
     pub carpeta: usize,
     pub minimo: usize,
@@ -62,6 +63,8 @@ pub struct Informe {
     pub parcial: bool,
     pub archivos: usize,
     pub bytes_totales: u64,
+    pub antiguos: usize,
+    pub bytes_antiguos: u64,
     pub por_tipo: [u64; 8],
 }
 
@@ -250,7 +253,7 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
     let mut i = Informe::default();
     let mut vistos = 0;
     let mut subcarpetas: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
-    if !fs::symlink_metadata(&raiz).is_ok_and(|m| m.is_dir() && local(&m)) {
+    if !super::mantenimiento::directorio_local(&raiz) {
         return Err(format!("Carpeta local no disponible: {}", raiz.display()));
     }
     let mut pila =
@@ -287,6 +290,14 @@ fn buscar(raiz: PathBuf, minimo: u64, cancelar: &AtomicBool) -> Result<Informe, 
         } else if m.is_file() {
             i.archivos += 1;
             i.bytes_totales = i.bytes_totales.saturating_add(m.len());
+            if m.modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|d| d.as_secs() >= 365 * 86400)
+            {
+                i.antiguos += 1;
+                i.bytes_antiguos = i.bytes_antiguos.saturating_add(m.len());
+            }
             let ruta = e.path();
             let carpeta = match ruta.strip_prefix(&raiz) {
                 Ok(rel) if rel.components().count() == 1 => "(archivos sueltos)".to_owned(),

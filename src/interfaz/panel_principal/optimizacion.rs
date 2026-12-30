@@ -5,11 +5,34 @@ use crate::{
     modelos::{Centro, Vista},
     sistema::{mantenimiento::Tareas, muestreo::Lectura},
 };
-use eframe::egui::{self, Ui};
+use egui::{self, Ui};
 
-pub(super) const RAM: &str = "Hasta 4 aplicaciones minimizadas de 32 MB o más. La reducción es temporal y puede provocar recargas.";
+pub(super) const RAM: &str = "Solo con presión, hasta dos apps minimizadas e inactivas de 96 MB o más. Puede causar recargas.";
 pub(super) const DNS: &str =
-    "Vacía la caché de Windows y comprueba la conexión con www.microsoft.com y 1.1.1.1.";
+    "Mide DNS y TCP con www.microsoft.com e ICMP con 1.1.1.1. No modifica la red.";
+pub(super) fn comprobar_dns(ui: &mut Ui, t: &mut Tareas) {
+    let id = ui.id().with("confirmacion_dns");
+    let pendiente = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(id).unwrap_or_default());
+    if !pendiente {
+        if inicio::accion(ui, "Probar conexión…") {
+            ui.ctx().data_mut(|d| d.insert_temp(id, true));
+        }
+        return;
+    }
+    ui.vertical(|ui| {
+        ui.label(DNS);
+        if ui.button("Confirmar prueba").clicked() {
+            ui.ctx().data_mut(|d| d.remove::<bool>(id));
+            t.conexion();
+        }
+        if ui.button("Cancelar").clicked() {
+            ui.ctx().data_mut(|d| d.remove::<bool>(id));
+        }
+    });
+}
+
 pub(super) fn ocupado(t: &Tareas) -> bool {
     t.impulso.is_some() || t.red.is_some() || t.borrando.is_some()
 }
@@ -43,11 +66,12 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
     mostrar_cabecera(
         ui,
         "Optimizar",
-        "Cada herramienta funciona por separado.",
+        "Elige una intervención y comprueba el resultado.",
         None,
     );
     ui.add_space(ESPACIO_3);
     let a = &mut c.asistente;
+    let pausa = a.tareas.vigilancia.en_pausa();
     let tarjetas = [
         (
             Icono::Memoria,
@@ -55,7 +79,11 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
             "Memoria",
             format!("{} disponibles", formatear_bytes(s.disponible)),
             RAM,
-            "Liberar RAM",
+            if a.tareas.vigilancia.en_pausa() {
+                "En pausa · 5 min"
+            } else {
+                "Liberar RAM"
+            },
             a.tareas.impulso.is_some(),
         ),
         (
@@ -71,9 +99,9 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
             Icono::Red,
             color_acento(),
             "Conexión",
-            "Caché DNS".into(),
+            "DNS y latencia".into(),
             DNS,
-            "Vaciar DNS",
+            "Probar conexión",
             a.tareas.red.is_some(),
         ),
     ];
@@ -101,18 +129,27 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
                         .color(color_secundario()),
                 );
                 ui.add_space((y + alto - ui.cursor().top()).max(0.));
-                ui.add_enabled_ui(!activo, |ui| {
-                    if inicio::accion_color(ui, if activo { "En curso…" } else { boton }, color) {
-                        match i {
-                            0 => a.tareas.automatico(),
-                            1 => {
-                                c.mostrar_limpieza = true;
-                                a.analizar();
+                ui.add_enabled_ui(
+                    !activo && (i != 0 || (!pausa && a.tareas.borrando.is_none())),
+                    |ui| {
+                        if i == 2 && !activo {
+                            comprobar_dns(ui, &mut a.tareas);
+                        } else if inicio::accion_color(
+                            ui,
+                            if activo { "En curso…" } else { boton },
+                            color,
+                        ) {
+                            match i {
+                                0 => a.tareas.liberar_inactivas(),
+                                1 => {
+                                    c.mostrar_limpieza = true;
+                                    a.analizar();
+                                }
+                                _ => {}
                             }
-                            _ => a.tareas.conexion(true),
                         }
-                    }
-                });
+                    },
+                );
             });
         }
     });
@@ -139,6 +176,35 @@ pub(super) fn mostrar(ui: &mut Ui, c: &mut Centro, s: &Lectura) -> Option<Vista>
     if !c.mostrar_limpieza {
         c.asistente.temporales = None;
     }
+    if let Some((uso, limite, cache)) = c.compromiso {
+        ui.add_space(8.);
+        ui.weak(format!("Memoria comprometida {} de {}    ·    Caché del sistema {}",formatear_bytes(uso),formatear_bytes(limite),formatear_bytes(cache)))
+        .on_hover_text("El compromiso incluye memoria respaldada por RAM o por el archivo de paginación. La caché puede reutilizarse y no se suma al espacio libre.");
+    }
+    ui.collapsing("Comparar memoria entre dos momentos", |ui| {
+        ui.weak("Guarda una referencia local, usa tus aplicaciones y vuelve aquí. Solo se comparan los procesos presentes en ambas lecturas.");
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(s.total>0 && s.procesos.values().any(|p|p.inicio>0 && p.pid.as_u32()>4),egui::Button::new("Tomar referencia")).clicked() {
+                c.foto_ram=crate::sistema::memoria::Instantanea::tomar(s,c.compromiso);
+            }
+            if c.foto_ram.is_some() && ui.button("Descartar referencia").clicked(){c.foto_ram=None;}
+        });
+        if let Some(base)=&c.foto_ram {
+            if s.procesos.is_empty() || s.instante<=base.instante || s.total==0 {
+                ui.weak("Esperando una lectura nueva con procesos…");
+                return;
+            }
+            let dif = |actual:u64, anterior:u64|format!("{:+.1} MB",(actual as f64-anterior as f64)/1e6);
+            ui.label(format!("Tras {} s · RAM disponible {}",s.instante.duration_since(base.instante).as_secs(),dif(s.disponible,base.disponible)));
+            if let (Some((uso,_,cache)),Some((anterior,_,previa)))=(c.compromiso,base.compromiso){
+                ui.label(format!("Compromiso {} · Caché del sistema {}",dif(uso,anterior),dif(cache,previa)));
+            }
+            ui.weak("Mayores cambios de memoria residente. Las páginas compartidas pueden figurar en varios procesos.");
+            for (p,delta) in base.cambios(s) {
+                ui.label(format!("{} · PID {} · {:+.2} MB",p.nombre.to_string_lossy(),p.pid,delta as f64/1e6));
+            }
+        }
+    });
     eficiencia(ui, c, s);
     None
 }
@@ -152,7 +218,7 @@ fn eficiencia(ui: &mut Ui, c: &mut Centro, s: &Lectura) {
         });
         ui.add_space(5.);
         if let Some(e) = &c.eficiencia {
-            ui.label(format!("Modo eficiencia activo en {} · PID {}. Se mantiene hasta restaurarlo o cerrar PULZEH.",e.nombre,e.pid));
+            ui.label(format!("Modo eficiencia activo en {} · PID {}. Se revierte al detectar que la ventana vuelve a estar visible o al salir de PULZEH.",e.nombre,e.pid));
             if inicio::accion(ui, "Restaurar") {
                 if e.restaurar() {
                     c.historial.registrar(
@@ -178,7 +244,9 @@ fn eficiencia(ui: &mut Ui, c: &mut Centro, s: &Lectura) {
                 .filter(|p| {
                     s.minimizadas.contains(&p.pid.as_u32())
                         && p.cpu.is_finite()
-                        && p.cpu > 0.
+                        && c.cpu_sostenida
+                            .get(&(p.pid.as_u32(), p.inicio))
+                            .is_some_and(|n| *n >= 3)
                         && p.inicio > 0
                 })
                 .max_by(|a, b| a.cpu.total_cmp(&b.cpu));
@@ -208,7 +276,7 @@ fn eficiencia(ui: &mut Ui, c: &mut Centro, s: &Lectura) {
                     }
                 });
             } else {
-                ui.weak("Cuando una aplicación minimizada consuma CPU, podrás activar aquí su modo de ahorro.");
+                ui.weak("Se proponen aplicaciones minimizadas con tres minutos de antigüedad y tres lecturas de al menos el 5 % de un núcleo sin actividad de E/S registrada.");
             }
         }
         if !c.ajuste.is_empty() {

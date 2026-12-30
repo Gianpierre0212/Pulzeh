@@ -1,30 +1,13 @@
-PULZEH 2.0.0 para Windows de 64 bits
-Compilación local sin firma digital
+PULZEH 1.1.0 | Windows x64
 
-1. Extrae el ZIP y abre PULZEH.exe con tu cuenta normal de Windows.
-2. En Inicio u Optimizar (Alt+8) pulsa Liberar RAM o Vaciar DNS.
-   RAM actúa sobre hasta cuatro aplicaciones minimizadas de al menos 32 MB.
-   DNS vacía la caché y prueba www.microsoft.com y 1.1.1.1.
-   Eficiencia de CPU se aplica a la app indicada y se puede restaurar.
-3. En Preferencias (Alt+7) ajusta el perfil, el tema y el movimiento.
-4. En Limpiar disco selecciona los archivos y confirma el borrado permanente.
+Empieza por el diagnóstico. Repite con las mismas aplicaciones y la misma carga para comparar.
 
-Qué debes revisar antes de confirmar
+Los informes HTML y JSON se guardan bajo %LOCALAPPDATA% cuando los solicitas. Pueden incluir nombres de procesos. Revísalos antes de compartirlos.
 
-- La limpieza elimina archivos de forma permanente. Verifica las rutas.
-  Cancelar no recupera lo eliminado. Guarda copias de tus datos.
-- Para quitar un duplicado revisa qué archivo se conservará y cuál se borrará.
-- Liberar RAM puede provocar recargas y la memoria puede volver a crecer.
-  Guarda tus documentos antes de solicitar el cierre de una aplicación.
-- Los cambios de inicio se aplican al volver a iniciar sesión. Conserva
-  el respaldo local y restaura tus cambios desde Herramientas si lo necesitas.
-- Las pruebas externas en Internet (Alt+9) generan tráfico. La comparación
-  DNS consulta www.microsoft.com y la prueba de velocidad usa Cloudflare.
-  La señal Wi-Fi puede depender del permiso de ubicación de Windows.
-- Los sensores y los contadores de tráfico dependen del equipo y sus permisos.
-  Un dato no disponible no significa cero.
-- Preferencias, historial y respaldos se guardan en la carpeta local del
-  usuario. Revisa el historial antes de exportarlo o compartirlo.
+Las pruebas de Internet generan tráfico. La comparación DNS consulta www.microsoft.com con el sistema, Cloudflare y Google. No cambia el DNS del equipo.
 
-Para dejar de usar PULZEH, restaura primero los ajustes de Windows que
-quieras revertir, cierra la aplicación y elimina la carpeta que extrajiste.
+Antes de limpiar, revisa las categorías y cierra las aplicaciones que usen esos datos. La eliminación puede ser permanente. Conserva una copia de los archivos que necesites y evita borrar volcados si investigas un error.
+
+Los cambios de inicio y del plan de energía se gestionan por separado. Comprueba el valor anterior antes de restaurarlo. Para desinstalar, usa Aplicaciones instaladas de Windows.
+
+Si Windows muestra una alerta, detén la instalación y conserva la detección para investigarla. Mantén activas las protecciones del sistema.

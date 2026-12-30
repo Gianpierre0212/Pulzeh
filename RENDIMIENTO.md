@@ -1,3 +1,5 @@
+> Histórico de versiones anteriores. Para 3.0.0 consulta el [informe vigente](docs/INFORME-3.md) y la [guía](README.md).
+
 # Rendimiento y mediciones — PULZEH 2.0.0
 
 ## Rediseño 4f29f63, antes de los botones directos

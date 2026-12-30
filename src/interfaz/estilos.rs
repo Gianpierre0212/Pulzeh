@@ -1,5 +1,3 @@
-use eframe::egui;
-
 /// Escala única de espaciado (4/8/12/16/24) para todas las pantallas.
 pub const ESPACIO_1: f32 = 4.0;
 pub const ESPACIO_2: f32 = 8.0;
@@ -8,7 +6,7 @@ pub const ESPACIO_4: f32 = 16.0;
 pub const ESPACIO_6: f32 = 24.0;
 /// Radios únicos de controles y superficies.
 pub const RADIO_CONTROL: u8 = 8;
-pub const RADIO_TARJETA: u8 = 17;
+pub const RADIO_TARJETA: u8 = 14;
 /// Transición breve solo para movimiento (nunca para interpolar cifras).
 pub const DURACION_MOVIMIENTO: f32 = 0.15;
 
@@ -59,6 +57,9 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
     visuales.widgets.open.bg_stroke = egui::Stroke::new(1_f32, color_borde());
     visuales.widgets.open.weak_bg_fill = color_seleccion();
     visuales.widgets.noninteractive.weak_bg_fill = color_superficie_suave();
+    visuales.widgets.inactive.weak_bg_fill = color_superficie_suave();
+    visuales.widgets.hovered.weak_bg_fill = color_seleccion();
+    visuales.widgets.active.weak_bg_fill = color_seleccion();
     visuales.button_frame = true;
     visuales.collapsing_header_frame = false;
 
@@ -92,6 +93,7 @@ pub fn aplicar(contexto: &egui::Context, claro: bool) {
 
 /// Carga Segoe UI del propio Windows y mantiene las fuentes integradas como respaldo.
 pub fn cargar_fuente_sistema(contexto: &egui::Context) {
+    TITULAR.set(false);
     let Some(directorio_windows) = std::env::var_os("WINDIR") else {
         return;
     };
@@ -116,6 +118,7 @@ pub fn cargar_fuente_sistema(contexto: &egui::Context) {
             "Negrita".into(),
             std::sync::Arc::new(egui::FontData::from_owned(datos)),
         );
+        TITULAR.set(true);
         let mut lista = fuentes.families[&egui::FontFamily::Proportional].clone();
         lista.insert(0, "Negrita".into());
         fuentes
@@ -127,6 +130,10 @@ pub fn cargar_fuente_sistema(contexto: &egui::Context) {
 
 // La paleta solo se consulta en el hilo que dibuja la ventana.
 thread_local! {static CLARO:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+thread_local! {static TITULAR:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+pub fn titular_disponible() -> bool {
+    TITULAR.get()
+}
 pub fn es_claro() -> bool {
     CLARO.get()
 }
@@ -135,47 +142,47 @@ pub fn tono(oscuro: [u8; 3], claro: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 pub fn color_fondo() -> egui::Color32 {
-    tono([10, 13, 20], [241, 244, 249])
+    tono([16, 17, 27], [244, 245, 251])
 }
 pub fn color_barra_lateral() -> egui::Color32 {
-    tono([15, 19, 29], [250, 251, 254])
+    tono([22, 24, 36], [255, 255, 255])
 }
 pub fn color_superficie() -> egui::Color32 {
-    tono([22, 27, 40], [255, 255, 255])
+    tono([26, 29, 44], [255, 255, 255])
 }
 pub fn color_superficie_suave() -> egui::Color32 {
-    tono([31, 38, 55], [232, 238, 247])
+    tono([36, 40, 64], [232, 234, 250])
 }
 pub fn color_pista() -> egui::Color32 {
-    tono([48, 58, 79], [208, 220, 237])
+    tono([51, 56, 80], [213, 216, 235])
 }
 pub fn color_borde() -> egui::Color32 {
-    tono([42, 51, 71], [218, 225, 237])
+    tono([42, 46, 67], [223, 226, 239])
 }
 pub fn color_seleccion() -> egui::Color32 {
-    tono([36, 62, 69], [209, 244, 238])
+    tono([42, 48, 85], [233, 237, 255])
 }
 pub fn color_texto() -> egui::Color32 {
-    tono([244, 247, 255], [21, 29, 51])
+    tono([244, 245, 255], [23, 26, 52])
 }
 pub fn color_acento() -> egui::Color32 {
-    tono([101, 235, 205], [0, 101, 90])
+    tono([164, 177, 255], [60, 78, 197])
 }
 pub fn color_memoria() -> egui::Color32 {
-    tono([171, 162, 255], [81, 61, 173])
+    tono([103, 220, 224], [0, 105, 108])
 }
 pub fn color_secundario() -> egui::Color32 {
-    tono([170, 183, 207], [75, 87, 112])
+    tono([169, 176, 204], [81, 89, 119])
 }
 pub fn color_coral() -> egui::Color32 {
-    tono([255, 145, 130], [158, 46, 32])
+    tono([255, 152, 139], [170, 48, 64])
 }
 pub fn color_ambar() -> egui::Color32 {
-    tono([244, 196, 100], [122, 73, 0])
+    tono([244, 200, 119], [138, 82, 8])
 }
 /// Fondo de botón principal: usa el acento con texto oscuro/claro según el tema.
 pub fn color_sobre_acento() -> egui::Color32 {
-    tono([10, 22, 26], [255, 255, 255])
+    tono([18, 22, 52], [255, 255, 255])
 }
 
 #[cfg(test)]

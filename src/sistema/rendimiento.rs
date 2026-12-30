@@ -17,7 +17,7 @@ pub(super) fn ruta_permitida(proceso: HANDLE) -> bool {
     String::from_utf16(&ruta[..longitud as usize]).is_ok_and(|r| super::inicio::permitida("", &r))
 }
 
-fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool {
+pub(super) fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool {
     let mut creacion = FILETIME::default();
     let mut salida = FILETIME::default();
     let mut kernel = FILETIME::default();
@@ -33,7 +33,7 @@ fn proceso_valido(proceso: HANDLE, inicio: u64, exigir_no_critico: bool) -> bool
         )
     } != 0;
     let t = ((creacion.dwHighDateTime as u64) << 32) | creacion.dwLowDateTime as u64;
-    if !leido || t / 10_000_000 != inicio + 11_644_473_600 {
+    if !leido || (t / 10_000_000).checked_sub(11_644_473_600) != Some(inicio) {
         return false;
     }
     if exigir_no_critico {
@@ -55,7 +55,16 @@ pub struct Prioridad {
 }
 
 impl Prioridad {
+    pub fn finalizada(&self) -> bool {
+        // El identificador sigue abierto mientras exista la instancia.
+        let mut codigo = 0;
+        unsafe { GetExitCodeProcess(self.proceso, &mut codigo) != 0 && codigo != 259 }
+    }
+
     pub fn reducir(pid: u32, inicio: u64, nombre: String) -> Result<Self, String> {
+        if !super::mantenimiento::minimizadas().contains(&pid) {
+            return Err("Minimiza primero la aplicación.".into());
+        }
         if pid <= 4 || pid == std::process::id() || !super::mantenimiento::misma_sesion(pid) {
             return Err("Selecciona otra aplicación de tu sesión".into());
         }
@@ -84,8 +93,14 @@ impl Prioridad {
     pub fn restaurar(&self) -> bool {
         // SAFETY: `self.proceso` se mantiene abierto mientras vive `Prioridad`.
         unsafe {
-            GetPriorityClass(self.proceso) != BELOW_NORMAL_PRIORITY_CLASS
-                || SetPriorityClass(self.proceso, NORMAL_PRIORITY_CLASS) != 0
+            match GetPriorityClass(self.proceso) {
+                0 => false,
+                BELOW_NORMAL_PRIORITY_CLASS => {
+                    SetPriorityClass(self.proceso, NORMAL_PRIORITY_CLASS) != 0
+                        && GetPriorityClass(self.proceso) == NORMAL_PRIORITY_CLASS
+                }
+                _ => true,
+            }
         }
     }
 }
@@ -156,6 +171,11 @@ impl Eficiencia {
                 CloseHandle(proceso);
                 return Err("No se puede preservar el estado energético original".into());
             }
+            if previo.StateMask & previo.ControlMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED != 0
+            {
+                CloseHandle(proceso);
+                return Err("La aplicación ya utiliza EcoQoS.".into());
+            }
             let estado = PROCESS_POWER_THROTTLING_STATE {
                 Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
                 ControlMask: previo.ControlMask | PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
@@ -186,6 +206,26 @@ impl Eficiencia {
         let estado = self.anterior;
         // SAFETY: el handle pertenece a este proceso y se mantiene abierto.
         unsafe {
+            let mut actual = estado;
+            if GetProcessInformation(
+                self.proceso,
+                ProcessPowerThrottling,
+                (&mut actual as *mut PROCESS_POWER_THROTTLING_STATE).cast(),
+                size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            ) == 0
+            {
+                return false;
+            }
+            let bit = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+            // Conserva los cambios posteriores de otras aplicaciones y de Windows.
+            if actual.ControlMask & actual.StateMask & bit == 0 {
+                return true;
+            }
+            let estado = PROCESS_POWER_THROTTLING_STATE {
+                Version: actual.Version,
+                ControlMask: (actual.ControlMask & !bit) | (estado.ControlMask & bit),
+                StateMask: (actual.StateMask & !bit) | (estado.StateMask & bit),
+            };
             SetProcessInformation(
                 self.proceso,
                 ProcessPowerThrottling,
@@ -286,8 +326,7 @@ impl Drop for Consulta {
     }
 }
 
-/// Vigilancia de GPU en segundo plano. `pausar` evita consultar PDH cuando la
-/// ventana está minimizada o la pantalla visible no muestra el motor gráfico.
+/// Datos de GPU. El monitor se libera cuando deja de verse su indicador.
 #[derive(Default)]
 pub struct LecturaGpu {
     pub maximo: Option<f32>,
@@ -295,17 +334,17 @@ pub struct LecturaGpu {
 }
 pub struct VigilanciaGpu {
     pub recibir: std::sync::mpsc::Receiver<Option<LecturaGpu>>,
-    pub pausar: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    detener: std::sync::mpsc::Sender<()>,
 }
 
+impl Drop for VigilanciaGpu {
+    fn drop(&mut self) {
+        let _ = self.detener.send(());
+    }
+}
 pub fn vigilar_gpu() -> VigilanciaGpu {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let pausar = Arc::new(AtomicBool::new(false));
-    let bandera = Arc::clone(&pausar);
+    let (detener, fin) = std::sync::mpsc::channel();
     // SAFETY: todas las llamadas PDH usan handles devueltos por la API, punteros
     // locales válidos y cadenas UTF-16 terminadas en cero; `Consulta` los libera.
     std::thread::spawn(move || unsafe {
@@ -324,18 +363,10 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
         }
         PdhCollectQueryData(consulta.0);
         let mut memoria = Vec::<u64>::new();
-        let mut pausa = false;
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            if bandera.load(Ordering::Relaxed) {
-                pausa = true;
-                continue;
-            }
-            if pausa {
-                pausa = false;
-                PdhCollectQueryData(consulta.0);
-                continue;
-            }
+        while matches!(
+            fin.recv_timeout(std::time::Duration::from_secs(1)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ) {
             let valor = if PdhCollectQueryData(consulta.0) == 0 {
                 leer_motor(contador, &mut memoria)
             } else {
@@ -351,7 +382,7 @@ pub fn vigilar_gpu() -> VigilanciaGpu {
     });
     VigilanciaGpu {
         recibir: rx,
-        pausar,
+        detener,
     }
 }
 

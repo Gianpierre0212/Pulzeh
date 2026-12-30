@@ -23,6 +23,8 @@ impl Contador {
             .unwrap_or_default();
         let mut nuevos = HashMap::new();
         for c in lista {
+            c.incremento = None;
+            c.tasa = None;
             let Some(actual) = c.bytes else { continue };
             let Some(p) = s.process(sysinfo::Pid::from_u32(c.pid)) else {
                 continue;
@@ -34,8 +36,14 @@ impl Contador {
                 c.direccion_remota.clone(),
                 c.puerto_remoto,
             );
+            if p.start_time() == 0 {
+                continue;
+            }
             if let Some(&prev) = self.previa.get(&k) {
                 c.tasa = delta(actual, prev, dt);
+                if c.tasa.is_some() {
+                    c.incremento = Some((p.start_time(), actual.0 - prev.0, actual.1 - prev.1));
+                }
             }
             nuevos.insert(k, actual);
         }
@@ -43,7 +51,7 @@ impl Contador {
     }
 }
 fn delta(actual: (u64, u64), prev: (u64, u64), dt: f64) -> Option<(f64, f64)> {
-    if dt <= 0. {
+    if !dt.is_finite() || dt <= 0. || dt > 10. {
         return None;
     }
     Some((
@@ -258,10 +266,12 @@ fn cambio_de_contadores() {
     assert_eq!(delta((100, 50), (50, 25), 2.), Some((25., 12.5)));
     assert!(delta((1, 2), (2, 2), 1.).is_none());
     assert!(delta((2, 2), (1, 1), 0.).is_none());
+    assert!(delta((2, 2), (1, 1), 20.).is_none());
 }
 
 #[derive(Default)]
 pub struct Local {
+    pub consumo: super::motores::conexion::Consumo,
     pub rx: Option<std::sync::mpsc::Receiver<String>>,
     pub resultado: String,
 }
@@ -284,49 +294,151 @@ pub fn resumen_udp() -> String {
         .join("\n")
 }
 
-/// Una prueba puntual por resolvedor. Windows decide la ruta efectiva según sus directivas.
+/// Rota el orden para que cada resolvedor ocupe cada posición una vez.
 pub fn comparar_dns() -> String {
     use windows_sys::Win32::NetworkManagement::Dns::*;
     let nombre: Vec<_> = "www.microsoft.com.".encode_utf16().chain(Some(0)).collect();
-    let mut resultados = Vec::new();
-    for (titulo, ip) in [
+    let mut muestras = [[None; 3]; 3];
+    let servidores = [
         ("Sistema", None),
         ("Cloudflare", Some([1, 1, 1, 1])),
         ("Google", Some([8, 8, 8, 8])),
-    ] {
-        let mut lista = ip.map(|octetos| IP4_ARRAY {
-            AddrCount: 1,
-            AddrArray: [u32::from_ne_bytes(octetos)],
-        });
-        let servidor = lista
-            .as_mut()
-            .map_or(null_mut(), |p| (p as *mut IP4_ARRAY).cast());
-        let mut registros = null_mut();
-        let reloj = Instant::now();
-        // SAFETY: nombre y servidor permanecen durante la consulta síncrona. DNS libera su lista.
-        let ok = unsafe {
-            DnsQuery_W(
-                nombre.as_ptr(),
-                DNS_TYPE_A,
-                DNS_QUERY_BYPASS_CACHE | DNS_QUERY_WIRE_ONLY,
-                servidor,
-                &mut registros,
-                null_mut(),
-            )
-        };
-        let ms = reloj.elapsed().as_secs_f64() * 1000.;
-        let recibido = !registros.is_null();
-        if recibido {
-            unsafe {
-                DnsFree(registros.cast(), DnsFreeRecordList);
+    ];
+    for ronda in [0, 1, 2] {
+        for turno in 0..3 {
+            let i = (ronda + turno) % 3;
+            let ip = servidores[i].1;
+            let mut lista = ip.map(|octetos| IP4_ARRAY {
+                AddrCount: 1,
+                AddrArray: [u32::from_ne_bytes(octetos)],
+            });
+            let servidor = lista
+                .as_mut()
+                .map_or(null_mut(), |p| (p as *mut IP4_ARRAY).cast());
+            let mut registros = null_mut();
+            let reloj = Instant::now();
+            // SAFETY: nombre y servidor permanecen durante la consulta síncrona. DNS libera su lista.
+            let ok = unsafe {
+                DnsQuery_W(
+                    nombre.as_ptr(),
+                    DNS_TYPE_A,
+                    DNS_QUERY_BYPASS_CACHE | DNS_QUERY_WIRE_ONLY,
+                    servidor,
+                    &mut registros,
+                    null_mut(),
+                )
+            };
+            let ms = reloj.elapsed().as_secs_f64() * 1000.;
+            let recibido = !registros.is_null();
+            if recibido {
+                unsafe {
+                    DnsFree(registros.cast(), DnsFreeRecordList);
+                }
+            }
+            if ok == 0 && recibido {
+                muestras[i][ronda] = Some(ms);
             }
         }
-        resultados.push(if ok == 0 && recibido {
-            format!("{titulo} · {ms:.1} ms")
-        } else {
-            format!("{titulo} · Sin respuesta válida ({ok})")
-        });
     }
-    resultados.push("Muestra puntual. Las directivas de Windows o VPN pueden redirigir consultas. No cambia los DNS.".into());
-    resultados.join("\n")
+    resumen_dns(servidores.map(|s| s.0), muestras)
+}
+
+fn resumen_dns(nombres: [&str; 3], muestras: [[Option<f64>; 3]; 3]) -> String {
+    let mut lineas = Vec::new();
+    let mut series = Vec::new();
+    for (nombre, m) in nombres.into_iter().zip(muestras) {
+        let mut tiempos: Vec<_> = m
+            .into_iter()
+            .flatten()
+            .filter(|t| t.is_finite() && *t >= 0.)
+            .collect();
+        let variacion = tiempos.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f64>() / 2.;
+        tiempos.sort_by(f64::total_cmp);
+        if let [min, med, max] = tiempos.as_slice() {
+            lineas.push(format!(
+                "{nombre} · 3/3 · mediana {med:.1} ms · variación media {variacion:.1} ms · rango {min:.1}–{max:.1} ms"
+            ));
+            series.push((nombre, *min, *med, *max));
+        } else {
+            lineas.push(format!("{nombre} · {}/3 respuestas válidas", tiempos.len()));
+        }
+    }
+    series.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let conclusion = match series.as_slice() {
+        [mejor, otro, _]
+            if mejor.3 < otro.1 && otro.2 - mejor.2 >= 5. && mejor.2 <= otro.2 * 0.8 =>
+        {
+            format!(
+                "{} tuvo el menor tiempo en esta prueba. Repite en otro momento antes de decidir.",
+                mejor.0
+            )
+        }
+        _ => "Resultados incompletos o sin ventaja clara. Conserva tu configuración.".into(),
+    };
+    lineas.push(conclusion);
+    lineas.push(
+        "Windows o una VPN pueden redirigir las consultas. La prueba no cambia los servidores."
+            .into(),
+    );
+    lineas.join("\n")
+}
+#[test]
+fn comparacion_exige_tres_series_estables() {
+    let n = ["A", "B", "C"];
+    let a = [Some(10.); 3];
+    let b = [Some(30.); 3];
+    for c in [[None; 3], [Some(11.); 3], [Some(1.), Some(17.), Some(50.)]] {
+        assert!(resumen_dns(n, [a, b, c]).contains("Conserva"));
+    }
+    assert!(resumen_dns(n, [b, a, b]).contains("B tuvo"));
+}
+
+#[test]
+fn solo_suma_incrementos_tcp_consecutivos_y_sin_reinicios() {
+    let pid = std::process::id();
+    let mut sistema = sysinfo::System::new();
+    sistema.refresh_processes(
+        sysinfo::ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]),
+        true,
+    );
+    let mut tabla = [ConexionAplicacion {
+        local: "local:1".into(),
+        bytes: Some((100, 50)),
+        tasa: None,
+        incremento: None,
+        pid,
+        nombre_proceso: "Ensayo".into(),
+        estado: "Establecida",
+        direccion_remota: "destino".into(),
+        puerto_remoto: 443,
+    }];
+    let mut c = Contador::default();
+    let inicio = Instant::now();
+    for (paso, (datos, esperado)) in [
+        (Some((100, 50)), None),
+        (Some((300, 70)), Some((200, 20))),
+        (Some((4, 5)), None),
+        (None, None),
+        (Some((20, 10)), None),
+        (Some((40, 30)), Some((20, 20))),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tabla[0].bytes = datos;
+        c.medir(
+            &mut tabla,
+            &sistema,
+            inicio + std::time::Duration::from_secs(paso as u64),
+        );
+        assert_eq!(tabla[0].incremento.map(|(_, a, b)| (a, b)), esperado);
+    }
+}
+
+#[test]
+fn variacion_respeta_el_orden_temporal() {
+    let m = [Some(20.), Some(80.), Some(30.)];
+    let texto = resumen_dns(["X", "Y", "Z"], [m, [None; 3], [None; 3]]);
+    assert!(texto.contains("variación media 55.0 ms"));
+    assert!(texto.contains("0/3 respuestas"));
 }
